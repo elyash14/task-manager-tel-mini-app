@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+
+  /* Telegram theme fallbacks — overridden by TelegramProvider in the Mini App */
+  --tg-bg: #ffffff;
+  --tg-text: #171717;
+  --tg-hint: #999999;
+  --tg-link: #2481cc;
+  --tg-button: #2481cc;
+  --tg-button-text: #ffffff;
+  --tg-secondary-bg: #f1f1f1;
+  --tg-header-bg: #ffffff;
+  --tg-accent: #2481cc;
+  --tg-section-bg: #ffffff;
+  --tg-section-header: #6d6d71;
+  --tg-subtitle: #999999;
+  --tg-destructive: #ff3b30;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tg-bg: #111111;
+    --tg-text: #ededed;
+    --tg-hint: #8e8e93;
+    --tg-secondary-bg: #1c1c1e;
+    --tg-section-bg: #1c1c1e;
+    --tg-header-bg: #111111;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: var(--tg-bg);
+  color: var(--tg-text);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}

@@ -1,0 +1,191 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getAuthUser } from "@/lib/auth";
+import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
+import {
+  parseTaskPriority,
+  parseTaskStatus,
+} from "@/lib/task-validation";
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const user = getAuthUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await params;
+
+  const task = await prisma.task.findUnique({
+    where: { id },
+    include: {
+      assignee: true,
+      createdBy: true,
+      comments: { include: { author: true }, orderBy: { createdAt: "asc" } },
+      attachments: { include: { uploadedBy: true } },
+    },
+  });
+
+  if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json(task);
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const authUser = getAuthUser(request);
+  if (!authUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await params;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const title =
+    body.title === undefined
+      ? undefined
+      : typeof body.title === "string"
+        ? body.title.trim()
+        : null;
+  if (title === null || (body.title !== undefined && !title)) {
+    return NextResponse.json({ error: "Invalid title" }, { status: 400 });
+  }
+
+  const description =
+    body.description === undefined
+      ? undefined
+      : body.description === null
+        ? null
+        : typeof body.description === "string"
+          ? body.description
+          : "__invalid__";
+  if (description === "__invalid__") {
+    return NextResponse.json({ error: "Invalid description" }, { status: 400 });
+  }
+
+  const statusParsed =
+    body.status === undefined ? undefined : parseTaskStatus(String(body.status));
+  if (body.status != null && String(body.status).trim() && statusParsed === undefined) {
+    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  }
+
+  const priorityParsed =
+    body.priority === undefined ? undefined : parseTaskPriority(String(body.priority));
+  if (
+    body.priority != null &&
+    String(body.priority).trim() &&
+    priorityParsed === undefined
+  ) {
+    return NextResponse.json({ error: "Invalid priority" }, { status: 400 });
+  }
+
+  let labels: string[] | undefined;
+  if (body.labels !== undefined) {
+    if (!Array.isArray(body.labels)) {
+      return NextResponse.json({ error: "labels must be an array" }, { status: 400 });
+    }
+    labels = body.labels.map((x) => String(x));
+  }
+
+  let assigneeId: number | null | undefined;
+  if (body.assigneeId !== undefined) {
+    if (body.assigneeId === null) {
+      assigneeId = null;
+    } else {
+      const n =
+        typeof body.assigneeId === "number"
+          ? body.assigneeId
+          : parseInt(String(body.assigneeId), 10);
+      if (Number.isNaN(n)) {
+        return NextResponse.json({ error: "Invalid assigneeId" }, { status: 400 });
+      }
+      assigneeId = n;
+    }
+  }
+
+  let dueDate: Date | null | undefined;
+  if (body.dueDate !== undefined) {
+    if (body.dueDate === null || body.dueDate === "") {
+      dueDate = null;
+    } else {
+      const d = new Date(String(body.dueDate));
+      if (Number.isNaN(d.getTime())) {
+        return NextResponse.json({ error: "Invalid dueDate" }, { status: 400 });
+      }
+      dueDate = d;
+    }
+  }
+
+  const existing = await prisma.task.findUnique({ where: { id } });
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const task = await prisma.task.update({
+    where: { id },
+    data: {
+      ...(title !== undefined ? { title } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(statusParsed !== undefined ? { status: statusParsed } : {}),
+      ...(priorityParsed !== undefined ? { priority: priorityParsed } : {}),
+      ...(labels !== undefined ? { labels } : {}),
+      ...(dueDate !== undefined ? { dueDate } : {}),
+      ...(assigneeId !== undefined ? { assigneeId } : {}),
+    },
+    include: { assignee: true, createdBy: true },
+  });
+
+  const assigneeChanged = existing.assigneeId !== task.assigneeId;
+  if (assigneeChanged) {
+    const assigneeLabel = task.assignee
+      ? task.assignee.username
+        ? `@${escapeMarkdownV2(task.assignee.username)}`
+        : escapeMarkdownV2(task.assignee.firstName)
+      : "unassigned";
+
+    await notifyGroup(
+      `📋 *${escapeMarkdownV2(task.title)}* assigned to ${assigneeLabel} by ${escapeMarkdownV2(authUser.first_name)}`
+    );
+  }
+
+  const becameDone = existing.status !== "DONE" && task.status === "DONE";
+  if (becameDone) {
+    await notifyGroup(
+      `✅ *${escapeMarkdownV2(task.title)}* completed by ${escapeMarkdownV2(authUser.first_name)}`
+    );
+  }
+
+  const statusChanged =
+    statusParsed !== undefined && statusParsed !== existing.status;
+  if (statusChanged && !becameDone) {
+    await notifyGroup(
+      `🔄 *Task Status Updated*\n*${escapeMarkdownV2(task.title)}*\n${escapeMarkdownV2(existing.status)} → ${escapeMarkdownV2(task.status)}`
+    );
+  }
+
+  return NextResponse.json(task);
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const user = getAuthUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await params;
+
+  const existing = await prisma.task.findUnique({ where: { id } });
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  await prisma.task.delete({ where: { id } });
+
+  await notifyGroup(
+    `🗑️ *Task Deleted*\n*${escapeMarkdownV2(existing.title)}*\nby ${escapeMarkdownV2(user.first_name)}`
+  );
+
+  return NextResponse.json({ success: true });
+}
