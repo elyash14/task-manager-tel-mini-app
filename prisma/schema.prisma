@@ -10,6 +10,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum NotificationScope {
+  PERSONAL
+  BROADCAST
+}
+
 model User {
   id        Int      @id // Telegram user ID
   username  String?
@@ -20,10 +25,12 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  assignedTasks Task[]       @relation("TaskAssignee")
-  createdTasks  Task[]       @relation("TaskCreator")
-  comments      Comment[]
-  attachments   Attachment[]
+  assignedTasks       Task[]               @relation("TaskAssignee")
+  createdTasks        Task[]               @relation("TaskCreator")
+  comments            Comment[]
+  attachments         Attachment[]
+  personalNotifications Notification[]     @relation("NotificationRecipient")
+  notificationReads   NotificationRead[]
 }
 
 enum TaskStatus {
@@ -43,6 +50,8 @@ model Task {
   title       String
   description String?
   status      TaskStatus   @default(TODO)
+  /** Order within tasks of the same status (lower shows first). */
+  sortOrder   Int          @default(0)
   priority    TaskPriority @default(MEDIUM)
   labels      String[]
   dueDate     DateTime?
@@ -57,8 +66,10 @@ model Task {
 
   comments    Comment[]
   attachments Attachment[]
+  notifications Notification[]
 
   @@index([status])
+  @@index([status, sortOrder])
   @@index([assigneeId])
   @@index([dueDate])
 }
@@ -93,4 +104,31 @@ model Attachment {
   uploadedBy   User @relation(fields: [uploadedById], references: [id])
 
   @@index([taskId])
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  scope     NotificationScope
+  userId    Int?
+  user      User?               @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  taskId    String?
+  task      Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  createdAt DateTime            @default(now())
+  reads     NotificationRead[]
+
+  @@index([scope, createdAt])
+  @@index([userId, createdAt])
+}
+
+model NotificationRead {
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         Int
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt         DateTime     @default(now())
+
+  @@unique([notificationId, userId])
 }

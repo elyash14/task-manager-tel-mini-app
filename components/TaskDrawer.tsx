@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Loader2, Calendar, Tag, User, Flag } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { BottomDrawer } from "@/components/BottomDrawer";
 import { CommentThread } from "./CommentThread";
 import { AttachmentPanel } from "./AttachmentPanel";
 import { MentionTextarea } from "./MentionTextarea";
@@ -143,60 +144,66 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
   }
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className={`fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0 pointer-events-none"}`}
-        onClick={onClose}
-      />
-
-      {/* Drawer */}
-      <div
-        className={`fixed bottom-0 left-0 right-0 z-50 flex flex-col rounded-t-3xl bg-[var(--tg-bg)] shadow-2xl transition-transform duration-300 ease-out ${open ? "translate-y-0" : "translate-y-full"}`}
-        style={{ maxHeight: "92vh" }}
-      >
-        {/* Handle */}
-        <div className="flex justify-center pt-3 pb-1">
-          <div className="h-1 w-10 rounded-full bg-[var(--tg-hint)]/40" />
-        </div>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3">
-          <h2 className="text-base font-semibold text-[var(--tg-text)]">
-            {isNew ? "New Task" : "Edit Task"}
-          </h2>
-          <button onClick={onClose} className="rounded-full p-1.5 text-[var(--tg-hint)] hover:bg-[var(--tg-secondary-bg)] transition-colors">
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Tabs (only for existing tasks) */}
-        {!isNew && (
-          <div className="flex gap-1 border-b border-[var(--tg-hint)]/20 px-5">
-            {(["details", "comments", "attachments"] as Tab[]).map((t) => (
+    <BottomDrawer
+      open={open}
+      onClose={onClose}
+      title={isNew ? "New Task" : "Edit Task"}
+      titleId="task-drawer-title"
+      footer={
+        tab === "details" ? (
+          <div className="flex items-center gap-2">
+            {!isNew && (
               <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={`px-3 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
-                  tab === t
-                    ? "border-[var(--tg-button)] text-[var(--tg-button)]"
-                    : "border-transparent text-[var(--tg-hint)]"
-                }`}
+                type="button"
+                onClick={handleDelete}
+                className="rounded-xl px-4 py-2.5 text-sm font-medium text-[var(--tg-destructive)] transition-colors hover:bg-[var(--tg-destructive)]/10"
               >
-                {t}
+                Delete
               </button>
-            ))}
+            )}
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving || !title.trim()}
+              className="ml-auto flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium disabled:opacity-40"
+              style={{
+                backgroundColor: "var(--tg-button)",
+                color: "var(--tg-button-text)",
+              }}
+            >
+              {saving && <Loader2 size={14} className="animate-spin" />}
+              {isNew ? "Create Task" : "Save Changes"}
+            </button>
           </div>
-        )}
+        ) : undefined
+      }
+    >
+      {!isNew && (
+        <div className="-mt-2 mb-3 flex gap-1 border-b border-[var(--tg-hint)]/20">
+          {(["details", "comments", "attachments"] as Tab[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`px-3 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
+                tab === t
+                  ? "border-[var(--tg-button)] text-[var(--tg-button)]"
+                  : "border-transparent text-[var(--tg-hint)]"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          {loading ? (
-            <div className="flex items-center justify-center py-16">
-              <Loader2 className="animate-spin text-[var(--tg-hint)]" size={24} />
-            </div>
-          ) : tab === "details" ? (
-            <div className="flex flex-col gap-4">
+      <div className="pb-4">
+        {loading ? (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="animate-spin text-[var(--tg-hint)]" size={24} />
+          </div>
+        ) : tab === "details" ? (
+          <div className="flex flex-col gap-4">
               {/* Title */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--tg-hint)]">Title *</label>
@@ -305,36 +312,12 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
                 />
               </div>
             </div>
-          ) : tab === "comments" ? (
-            <CommentThread taskId={taskId!} initData={initData} members={members} />
-          ) : (
-            <AttachmentPanel taskId={taskId!} initData={initData} />
-          )}
-        </div>
-
-        {/* Footer actions */}
-        <div className="flex items-center gap-2 border-t border-[var(--tg-hint)]/20 px-5 py-4">
-          {!isNew && tab === "details" && (
-            <button
-              onClick={handleDelete}
-              className="rounded-xl px-4 py-2.5 text-sm font-medium text-[var(--tg-destructive)] hover:bg-[var(--tg-destructive)]/10 transition-colors"
-            >
-              Delete
-            </button>
-          )}
-          {tab === "details" && (
-            <button
-              onClick={handleSave}
-              disabled={saving || !title.trim()}
-              className="ml-auto flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium disabled:opacity-40 transition-opacity"
-              style={{ backgroundColor: "var(--tg-button)", color: "var(--tg-button-text)" }}
-            >
-              {saving && <Loader2 size={14} className="animate-spin" />}
-              {isNew ? "Create Task" : "Save Changes"}
-            </button>
-          )}
-        </div>
+        ) : tab === "comments" ? (
+          <CommentThread taskId={taskId!} initData={initData} members={members} />
+        ) : (
+          <AttachmentPanel taskId={taskId!} initData={initData} />
+        )}
       </div>
-    </>
+    </BottomDrawer>
   );
 }

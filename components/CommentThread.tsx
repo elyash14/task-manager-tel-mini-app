@@ -93,9 +93,9 @@ export function CommentThread({ taskId, initData, members }: CommentThreadProps)
           const isMine = user?.id === c.author.id;
           return (
             <div key={c.id} className={`flex gap-2 ${isMine ? "flex-row-reverse" : ""}`}>
-              <UserAvatar user={c.author} size={28} initData={initData} />
+              <UserAvatar user={c.author} size={28} initData={initData} className="shrink-0" />
               <div
-                className={`group relative flex max-w-[75%] flex-col ${isMine ? "items-end" : "items-start"}`}
+                className={`group flex max-w-[75%] min-w-0 flex-col gap-0.5 ${isMine ? "items-end" : "items-start"}`}
               >
                 <div
                   className={`rounded-2xl px-3 py-2 text-sm ${
@@ -106,21 +106,26 @@ export function CommentThread({ taskId, initData, members }: CommentThreadProps)
                 >
                   <MentionText text={c.content} />
                 </div>
-                <span className="mt-0.5 text-[10px] text-[var(--tg-hint)]">
-                  {new Date(c.createdAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-                {isMine && (
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(c.id)}
-                    className="absolute -right-6 -top-1 hidden items-center justify-center text-[var(--tg-destructive)] group-hover:flex"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                )}
+                <div
+                  className={`flex items-center gap-1.5 ${isMine ? "flex-row-reverse" : ""}`}
+                >
+                  <span className="text-[10px] text-[var(--tg-hint)]">
+                    {new Date(c.createdAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                  {isMine && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(c.id)}
+                      aria-label="Delete comment"
+                      className="rounded-md p-1 text-[var(--tg-destructive)] hover:bg-[var(--tg-destructive)]/10"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );

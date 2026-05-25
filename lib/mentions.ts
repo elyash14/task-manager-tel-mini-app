@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { escapeMarkdownV2, notifyUser } from "@/lib/notify";
+import {
+  NOTIFICATION_TYPES,
+  recordPersonalNotifications,
+} from "@/lib/record-notification";
 
 /** Telegram usernames: 5–32 chars, letters, digits, underscore. */
 const MENTION_REGEX = /@([a-zA-Z][a-zA-Z0-9_]{4,31})/g;
@@ -37,25 +41,60 @@ export async function resolveMentionedUsers(text: string) {
 export async function notifyMentionedUsers(options: {
   texts: string[];
   taskTitle: string;
+  taskId?: string;
+  mentionType?: "MENTION_TASK" | "MENTION_COMMENT" | "MENTION_ANNOUNCEMENT";
   context: string;
   actorName: string;
   excludeUserId?: number;
 }): Promise<void> {
-  const { texts, taskTitle, context, actorName, excludeUserId } = options;
+  const {
+    texts,
+    taskTitle,
+    taskId,
+    mentionType,
+    context,
+    actorName,
+    excludeUserId,
+  } = options;
   const combined = texts.join("\n");
   const users = await resolveMentionedUsers(combined);
   const safeTitle = escapeMarkdownV2(taskTitle);
   const safeActor = escapeMarkdownV2(actorName);
   const safeContext = escapeMarkdownV2(context);
 
+  const recipients = users.filter((u) => u.id !== excludeUserId);
+
   await Promise.all(
-    users
-      .filter((u) => u.id !== excludeUserId)
-      .map((u) =>
-        notifyUser(
-          u.id,
-          `📣 *You were mentioned*\n*${safeTitle}*\n${safeContext}\nby ${safeActor}`
-        )
+    recipients.map((u) =>
+      notifyUser(
+        u.id,
+        `📣 *You were mentioned*\n*${safeTitle}*\n${safeContext}\nby ${safeActor}`
       )
+    )
   );
+
+  if (
+    mentionType &&
+    recipients.length > 0 &&
+    (taskId || mentionType === "MENTION_ANNOUNCEMENT")
+  ) {
+    const type =
+      mentionType === "MENTION_COMMENT"
+        ? NOTIFICATION_TYPES.MENTION_COMMENT
+        : mentionType === "MENTION_ANNOUNCEMENT"
+          ? NOTIFICATION_TYPES.MENTION_ANNOUNCEMENT
+          : NOTIFICATION_TYPES.MENTION_TASK;
+    await recordPersonalNotifications(
+      recipients.map((u) => u.id),
+      {
+        type,
+        title:
+          mentionType === "MENTION_ANNOUNCEMENT"
+            ? "Mentioned in group announcement"
+            : `Mention in: ${taskTitle}`,
+        body: `${context} — ${actorName}`,
+        taskId: taskId ?? null,
+      }
+    );
+  }
 }

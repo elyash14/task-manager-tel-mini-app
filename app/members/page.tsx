@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { AppHeader } from "@/components/AppHeader";
 import { useUser } from "@/providers/TelegramProvider";
 import { UserAvatar } from "@/components/UserAvatar";
 
@@ -48,22 +49,25 @@ export default function MembersPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="border-b border-[var(--tg-hint)]/15 bg-[var(--tg-header-bg)] px-4 py-3">
-        <div className="mx-auto flex max-w-lg items-center gap-3">
-          <Link
-            href="/"
-            className="flex items-center gap-1 rounded-xl px-2 py-2 text-sm text-[var(--tg-link)]"
-          >
-            <ArrowLeft size={18} /> Board
-          </Link>
-          <h1 className="text-lg font-bold text-[var(--tg-text)]">Members</h1>
+      <header className="shrink-0 border-b border-[var(--tg-hint)]/15 bg-[var(--tg-header-bg)] px-4 py-3">
+        <div className="mx-auto flex max-w-xl flex-col gap-3 lg:max-w-lg">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/"
+              className="flex items-center gap-1 rounded-xl px-2 py-2 text-sm text-[var(--tg-link)]"
+            >
+              <ArrowLeft size={18} /> Board
+            </Link>
+            <h1 className="text-lg font-bold text-[var(--tg-text)]">Members</h1>
+          </div>
+          <AppHeader initData={initData} />
         </div>
       </header>
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 py-4">
+      <main className="mx-auto w-full max-w-xl flex-1 px-4 py-4 lg:max-w-lg">
         <p className="mb-4 text-xs text-[var(--tg-hint)]">
-          Everyone who has opened this Mini App or created tasks is saved here. Others appear after
-          they use the app the same way, or when your bot webhook records them (messages / joins in
-          the group).
+          Everyone who has opened this Mini App or created tasks is saved here. Others appear
+          after they use the app the same way, or when your bot webhook records them (messages /
+          joins in the group).
         </p>
         {error && (
           <p className="mb-4 rounded-xl bg-[var(--tg-destructive)]/10 px-3 py-2 text-sm text-[var(--tg-text)]">

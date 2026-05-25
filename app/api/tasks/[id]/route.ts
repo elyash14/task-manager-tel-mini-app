@@ -4,6 +4,11 @@ import { getAuthUser } from "@/lib/auth";
 import { notifyMentionedUsers } from "@/lib/mentions";
 import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
 import {
+  NOTIFICATION_TYPES,
+  recordBroadcastNotification,
+  recordPersonalNotification,
+} from "@/lib/record-notification";
+import {
   parseTaskPriority,
   parseTaskStatus,
 } from "@/lib/task-validation";
@@ -125,6 +130,18 @@ export async function PATCH(
   const existing = await prisma.task.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+  const statusActuallyChanges =
+    statusParsed !== undefined && statusParsed !== existing.status;
+
+  let appendedSortOrder: number | undefined;
+  if (statusActuallyChanges && statusParsed) {
+    const maxOrder = await prisma.task.aggregate({
+      where: { status: statusParsed },
+      _max: { sortOrder: true },
+    });
+    appendedSortOrder = (maxOrder._max.sortOrder ?? -1) + 1;
+  }
+
   const task = await prisma.task.update({
     where: { id },
     data: {
@@ -135,6 +152,7 @@ export async function PATCH(
       ...(labels !== undefined ? { labels } : {}),
       ...(dueDate !== undefined ? { dueDate } : {}),
       ...(assigneeId !== undefined ? { assigneeId } : {}),
+      ...(appendedSortOrder !== undefined ? { sortOrder: appendedSortOrder } : {}),
     },
     include: { assignee: true, createdBy: true },
   });
@@ -174,9 +192,40 @@ export async function PATCH(
     await notifyMentionedUsers({
       texts: mentionTexts,
       taskTitle: task.title,
+      taskId: task.id,
+      mentionType: "MENTION_TASK",
       context: "mentioned in a task update",
       actorName: authUser.first_name,
       excludeUserId: authUser.id,
+    });
+  }
+
+  const updateBits: string[] = [];
+  if (assigneeChanged) updateBits.push("assignee updated");
+  if (becameDone) updateBits.push("marked done");
+  else if (statusChanged) updateBits.push(`status → ${task.status}`);
+  if (title !== undefined) updateBits.push("title/details changed");
+  await recordBroadcastNotification({
+    type: NOTIFICATION_TYPES.TASK_UPDATED,
+    title: task.title,
+    body:
+      updateBits.length > 0
+        ? `${updateBits.join(", ")} · by ${authUser.first_name}`
+        : `Updated by ${authUser.first_name}`,
+    taskId: task.id,
+  });
+
+  if (
+    assigneeChanged &&
+    task.assigneeId &&
+    task.assigneeId !== authUser.id
+  ) {
+    await recordPersonalNotification({
+      userId: task.assigneeId,
+      type: NOTIFICATION_TYPES.TASK_ASSIGNED,
+      title: "Task assigned to you",
+      body: `"${task.title}" — by ${authUser.first_name}`,
+      taskId: task.id,
     });
   }
 
@@ -194,6 +243,13 @@ export async function DELETE(
 
   const existing = await prisma.task.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  await recordBroadcastNotification({
+    type: NOTIFICATION_TYPES.TASK_DELETED,
+    title: "Task deleted",
+    body: `"${existing.title}" — by ${user.first_name}`,
+    taskId: id,
+  });
 
   await prisma.task.delete({ where: { id } });
 

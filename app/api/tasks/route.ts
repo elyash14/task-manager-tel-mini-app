@@ -5,6 +5,11 @@ import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
 import { notifyMentionedUsers } from "@/lib/mentions";
 import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
 import {
+  NOTIFICATION_TYPES,
+  recordBroadcastNotification,
+  recordPersonalNotification,
+} from "@/lib/record-notification";
+import {
   parseTaskPriority,
   parseTaskStatus,
 } from "@/lib/task-validation";
@@ -85,7 +90,7 @@ export async function GET(request: NextRequest) {
       createdBy: true,
       _count: { select: { comments: true, attachments: true } },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
   });
 
   return NextResponse.json(tasks);
@@ -161,11 +166,19 @@ export async function POST(request: NextRequest) {
 
   await upsertTelegramUser(user);
 
+  const targetStatus = statusParsed ?? "TODO";
+  const maxOrder = await prisma.task.aggregate({
+    where: { status: targetStatus },
+    _max: { sortOrder: true },
+  });
+  const nextSortOrder = (maxOrder._max.sortOrder ?? -1) + 1;
+
   const task = await prisma.task.create({
     data: {
       title,
       description,
-      status: statusParsed ?? "TODO",
+      status: targetStatus,
+      sortOrder: nextSortOrder,
       priority: priorityParsed ?? "MEDIUM",
       labels,
       dueDate,
@@ -179,9 +192,28 @@ export async function POST(request: NextRequest) {
     `📋 *New Task Created*\n*${escapeMarkdownV2(title)}*\nby ${escapeMarkdownV2(user.first_name)}`
   );
 
+  await recordBroadcastNotification({
+    type: NOTIFICATION_TYPES.TASK_CREATED,
+    title: `New task: ${title}`,
+    body: `Created by ${user.first_name}`,
+    taskId: task.id,
+  });
+
+  if (assigneeId && assigneeId !== user.id) {
+    await recordPersonalNotification({
+      userId: assigneeId,
+      type: NOTIFICATION_TYPES.TASK_ASSIGNED,
+      title: "Task assigned to you",
+      body: `"${title}" — by ${user.first_name}`,
+      taskId: task.id,
+    });
+  }
+
   await notifyMentionedUsers({
     texts: [title, description ?? ""],
     taskTitle: title,
+    taskId: task.id,
+    mentionType: "MENTION_TASK",
     context: "mentioned in a new task",
     actorName: user.first_name,
     excludeUserId: user.id,

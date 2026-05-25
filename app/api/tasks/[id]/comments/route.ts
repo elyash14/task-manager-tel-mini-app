@@ -52,6 +52,8 @@ export async function POST(
   await notifyMentionedUsers({
     texts: [content],
     taskTitle: task.title,
+    taskId: task.id,
+    mentionType: "MENTION_COMMENT",
     context: "mentioned in a comment",
     actorName: user.first_name,
     excludeUserId: user.id,

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
+import {
+  NOTIFICATION_TYPES,
+  recordBroadcastNotification,
+} from "@/lib/record-notification";
 
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -36,6 +40,13 @@ export async function GET(request: NextRequest) {
   await notifyGroup(
     `⏰ *Overdue Tasks \\(${overdueTasks.length}\\)*\n${lines.join("\n")}`
   );
+
+  const plainTitles = overdueTasks.map((t) => t.title).join("; ");
+  await recordBroadcastNotification({
+    type: NOTIFICATION_TYPES.TASK_OVERDUE,
+    title: `${overdueTasks.length} overdue task(s)`,
+    body: plainTitles.slice(0, 1900),
+  });
 
   return NextResponse.json({ notified: overdueTasks.length });
 }
