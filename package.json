@@ -7,6 +7,7 @@
     "start": "next start ",
     "preview:tunnel": "next start --port 4000",
     "db:migrate": "dotenv -e .env.local -- prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
     "db:studio": "dotenv -e .env.local -- prisma studio",
     "bot:setup": "dotenv -e .env.local -- sh scripts/bot-setup.sh"
   },

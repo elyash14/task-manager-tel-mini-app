@@ -1,0 +1,30 @@
+# dependencies & build cache
+node_modules
+.pnpm-store
+
+# Next.js
+.next
+out
+
+# env & tooling (secrets must come from Coolify / runtime env, not the image context)
+.env
+.env.*
+
+# Git & IDE
+.git
+.gitignore
+.cursor
+
+# Docs & misc
+_documents
+README.md
+*.md
+terminals
+
+# Logs & tests (if added later)
+*.log
+coverage
+.nyc_output
+
+# OS
+.DS_Store

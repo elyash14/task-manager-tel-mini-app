@@ -1,12 +1,22 @@
 # Telegram Mini App — Task Manager
 
-Next.js App Router frontend + Route Handlers, PostgreSQL (Prisma), and a [Grammy](https://grammy.dev/) bot for Telegram group notifications.
+Next.js App Router frontend + Route Handlers, PostgreSQL ([Prisma](https://www.prisma.io/)), and a [Grammy](https://grammy.dev/) bot for Telegram group notifications.
+
+**Features**
+
+- Kanban-style **tasks** with three **status tabs** (To Do / In Progress / Done), **drag to reorder** within a column, and **drag a card onto another status tab** to move it (persisted sort order via `sortOrder`).
+- Optional **notifications inbox**, **mentions**, **attachments**, filters, members, overdue **cron**.
+- Telegram **Mini App** auth (`x-telegram-init-data`) plus optional **dev bypass** for local browsers.
+
+---
 
 ## Prerequisites
 
-- Node 20+
-- [pnpm](https://pnpm.io/)
+- **Node.js 20+**
+- **[pnpm](https://pnpm.io/)**
 - Docker (optional) for local Postgres via [`devops/docker-compose.yml`](devops/docker-compose.yml)
+
+---
 
 ## Local setup
 
@@ -21,16 +31,25 @@ docker compose -f devops/docker-compose.yml up -d
 Example `DATABASE_URL` (Docker maps host port **2332**):
 
 ```
-DATABASE_URL=postgresql://taskmanager:taskmanager@localhost:2332/taskmanager
+postgresql://taskmanager:taskmanager@localhost:2332/taskmanager
 ```
 
-Put secrets in `.env.local`. Prisma CLI does not load `.env.local` by default; use root `.env` or:
+Put secrets in **`.env.local`**. Prisma CLI does not load `.env.local` by default unless you wrap commands (see below).
+
+Apply migrations:
 
 ```bash
+pnpm install
 pnpm db:migrate
 ```
 
-(`db:migrate` runs `dotenv -e .env.local -- prisma migrate dev`.)
+`db:migrate` runs **`prisma migrate dev`** with **`dotenv -e .env.local`** (loads your local env).
+
+Production / CI against an existing DB (no prompts):
+
+```bash
+DATABASE_URL='postgresql://…' pnpm db:migrate:deploy
+```
 
 ### 2. Environment variables
 
@@ -42,176 +61,169 @@ pnpm db:migrate
 | `TELEGRAM_NOTIF_THREAD_ID` | Optional | Forum tab for **task notifications** (`message_thread_id`) |
 | `TELEGRAM_ATTACHED_THREAD_ID` | Optional | Forum tab where **file uploads** are posted as documents |
 | `TELEGRAM_STORAGE_CHAT_ID` | Legacy fallback | Used for attachments only if `TELEGRAM_GROUP_ID` is unset |
-| `NEXT_PUBLIC_APP_URL` | **Required for group open button** | HTTPS URL of the Mini App (ngrok / Vercel) — same URL as in BotFather |
-| `CRON_SECRET` | **Production cron** | Long random secret; cron route requires `Authorization: Bearer <CRON_SECRET>` in production. Set the same value in Vercel project env so [Vercel Cron](https://vercel.com/docs/cron-jobs) can authenticate. |
-| `TELEGRAM_WEBHOOK_SECRET` | Recommended | Passed to Telegram `setWebhook` as `secret_token`; webhook handler checks `x-telegram-bot-api-secret-token`. |
-| `TELEGRAM_MINI_APP_SHORT_NAME` | If no main Mini App | BotFather Mini App short name → group button uses `https://t.me/<bot>/<short_name>` |
-| `DEV_BYPASS_AUTH` | Dev only | If `true`: use a **mock user** only when `initData` is missing or invalid (e.g. desktop browser). Valid Telegram `initData` still authenticates your **real user** (needs **`BOT_TOKEN`**) so Members matches Telegram. Never enable in production. |
+| `NEXT_PUBLIC_APP_URL` | **Required for Mini App & webhooks built into the client** | Public HTTPS base URL (**no trailing slash**). Needed at **Docker build time** too if you use the Dockerfile — set the same value in Coolify **Build** env. |
+| `CRON_SECRET` | **Production cron** | Long random secret; `GET /api/cron/reminders` requires `Authorization: Bearer <CRON_SECRET>` when set. Configure Coolify Scheduler (or similar) to call that URL daily. |
+| `TELEGRAM_WEBHOOK_SECRET` | Recommended | Passed to Telegram `setWebhook` as `secret_token`; webhook checks `x-telegram-bot-api-secret-token`. |
+| `TELEGRAM_MINI_APP_SHORT_NAME` | If no main Mini App | BotFather Mini App short name → group links `https://t.me/<bot>/<short_name>` |
+| `DEV_BYPASS_AUTH` | Dev only | If `true`, API accepts a mock user when `initData` is missing (desktop browser). **Never enable in production.** |
 
-### 3. Install and migrate
+### 3. Run the dev server
 
 ```bash
-pnpm install
-pnpm db:migrate
 pnpm dev
 ```
 
-Open the dev URL from your `package.json` (default here is **port 4000** — e.g. [http://localhost:4000](http://localhost:4000)). For local Kanban/API testing without opening Telegram, use `DEV_BYPASS_AUTH=true` in `.env.local`.
+Open [http://localhost:4000](http://localhost:4000) (port is defined in **`package.json`**).
+
+---
+
+## Docker & Coolify
+
+The repo includes a multi-stage **`Dockerfile`** (`node:20-bookworm-slim`, **pnpm**, **Next.js `output: "standalone"`**). The runtime image listens on **`PORT`** (default **3000**).
+
+### Coolify checklist
+
+1. **Postgres**: Add a Postgres service (or managed DB) and copy the **`DATABASE_URL`** Coolify exposes (often an internal hostname + port).
+2. **Resource type**: Deploy from this repo with **Dockerfile** build (not Nixpacks), or push a registry image built elsewhere.
+3. **Runtime environment**: Paste the same table env vars as in [§2 Environment variables](#2-environment-variables) (at minimum `DATABASE_URL`, `BOT_TOKEN`, `NEXT_PUBLIC_APP_URL`, etc.).
+4. **Build variables**: Any **`NEXT_PUBLIC_*`** variables must be defined for the **Docker build**, because Next inlines them into the browser bundle. In Coolify, mirror them under “Build Variables” / “Build Secrets” exactly as production (especially **`NEXT_PUBLIC_APP_URL`**).
+5. **Published port**: Map the container **`3000`** (or rely on **`PORT`** if Coolify injects one — Next honours `process.env.PORT`).
+6. **Database migrations**: The image **does not** automatically run migrations. Before or after first deploy (when `DATABASE_URL` points at prod), run **`pnpm prisma migrate deploy`** from your CI or workstation, or Coolify **pre-deploy hook**, e.g.  
+   `DATABASE_URL='<from Coolify>' pnpm prisma migrate deploy`  
+   Use a machine that has **`pnpm`** + this repo cloned, **or** a one-shot job image that installs `prisma` and runs **`migrate deploy`** against the migrations in `prisma/migrations`.
+
+### Docker build manually
+
+```bash
+docker build -t tg-taskmanager:local .
+
+# DATABASE_URL etc. supplied by orchestrator at run time — not bake-time secrets:
+docker run --rm -p 3000:3000 \
+  -e DATABASE_URL="postgresql://…" \
+  -e BOT_TOKEN="…" \
+  -e NEXT_PUBLIC_APP_URL="https://tasks.example.com" \
+  tg-taskmanager:local
+```
+
+Rebuild whenever you change **`NEXT_PUBLIC_*`** (client bundle depends on build-time env).
+
+---
 
 ## Testing the app locally
 
 ### Why you might see `401` and `members.map is not a function`
 
-APIs require auth via `x-telegram-init-data` plus a valid HMAC (needs `BOT_TOKEN` in env), or [`DEV_BYPASS_AUTH=true`](lib/auth.ts) for a mock user. In a normal desktop browser, **`initData` is empty**, so without the bypass you get **401** — and any code that treats the error JSON as a member list breaks unless it checks `Array.isArray` (the drawer is fixed to default to `[]` on non-array responses).
+APIs require auth via **`x-telegram-init-data`** and a valid HMAC (needs **`BOT_TOKEN`**), or [`DEV_BYPASS_AUTH=true`](lib/auth.ts). In a normal desktop browser, **`initData` is empty**, so without the bypass you get **401**. Client code treats non-array responses as empty lists where fixed.
 
-### Recommended: quick local flow (no Telegram client)
+### Quick local flow (no Telegram client)
 
-1. **Postgres** running and `DATABASE_URL` in `.env.local` (see [Local setup](#local-setup)).
-2. In **`.env.local`** add:
-   - `DEV_BYPASS_AUTH=true`
-   - `BOT_TOKEN=` *optional for this mode* — HMAC is skipped when bypass is on, but set a real token if you want to test initData validation elsewhere.
+1. Postgres running + **`DATABASE_URL`** in `.env.local`.
+2. **`.env.local`**: `DEV_BYPASS_AUTH=true`, optional **`BOT_TOKEN`** for mixed testing.
 3. `pnpm db:migrate` then `pnpm dev`.
-4. Open **http://localhost:4000** (or the port in your `dev` script).
-5. Create tasks, drag columns, open the drawer, filters, **Members**, **Notify group** — all should load without 401.
+4. Open **http://localhost:4000** — create tasks, use **Kanban**, **grab handle (⋮⋮)** to reorder or drag onto another **status tab**, filters, Members, Notify, Notifications if enabled.
 
 ### Testing with a real Telegram Mini App
 
-1. Set **`BOT_TOKEN`** (and keep **`DEV_BYPASS_AUTH` unset or `false`**).
-2. Deploy or use a tunnel (e.g. ngrok) so Telegram can open your HTTPS Mini App URL.
-3. Open the app **from Telegram** so `window.Telegram.WebApp.initData` is populated.
-
-4. Prefer **`pnpm preview:tunnel`** (production server on port 4000) while using ngrok — see [WebSocket / HMR errors through ngrok](#websocket--hmr-errors-through-ngrok-free) below.
+1. **`BOT_TOKEN`**, **`DEV_BYPASS_AUTH` unset**.
+2. Deploy or tunnel with HTTPS; open the Mini App **from Telegram** so `WebApp.initData` is populated.
+3. Prefer **`pnpm build && pnpm preview:tunnel`** while using ngrok (see below).
 
 ### WebSocket / HMR errors through ngrok (free)
 
-Console errors like **`WebSocket connection to …/_next/webpack-hmr failed`** come from Next.js **development** hot-reload (`next dev`). The client opens `wss://…/_next/webpack-hmr`; **ngrok’s free HTTPS endpoint** often replies with HTML (browser warning interstitial or a non-upgrade response) instead of a proper WebSocket handshake → **“bad response from the server”.**
+Next **dev** uses **`/_next/webpack-hmr`**. Free ngrok often breaks that WebSocket.
 
-- **Impact:** Usually **live reload stops working** through the tunnel. The Mini App itself may still load over normal HTTPS; if something else breaks, switching off dev HMR confirms it isn’t HMR-specific.
-
-- **Fix (recommended):** tunnel against a **production** server (**no webpack-hmr websocket**):
-
-```bash
-pnpm build
-pnpm preview:tunnel   # same port as dev (4000) for ngrok: ngrok http 4000
-```
-
-- **Alternatives:** use **Cloudflare Tunnel** (fewer quirks with WS), ngrok **paid**/reserved domain without the warning page, or ignore the errors if everything works and you only need a quick Telegram smoke test without hot reload.
+- **Fix:** use a **production** server: `pnpm build && pnpm preview:tunnel`, then `ngrok http 4000`.
 
 ### Mini App stuck on “Loading…”
 
-1. **Reload** after deploy/tunnel URL changes (Telegram caches aggressively).
-2. **Remote debug the WebView**: macOS → connect iPhone; Safari → Develop → your device → Telegram; open the **Console** and look for red errors (often a thrown `WebApp` call used to block startup before a `try/finally` fix in `TelegramProvider`).
-3. **`BOT_TOKEN` must match this bot** — without it, [`validateInitData`](lib/auth.ts) fails and APIs return 401 (you should see an error banner **after** loading, not endless loading).
-4. Confirm the Mini App URL is **HTTPS** and returns **200** (tunnel + `pnpm dev` running).
-5. **`initData`**: if the screen loads but tasks say unauthorized, `initData` is empty or stale; open only via the bot’s menu / Mini App button, not pasted raw URL in an external browser.
+1. Reload after URL changes (Telegram caches).
+2. Safari remote debug (iOS) → Console for errors.
+3. **`BOT_TOKEN`** must match the bot used in the Mini App.
+4. URL must be **HTTPS** and return **200**.
+5. Open via the bot’s menu, not a pasted external URL, so **`initData`** is present.
 
 ### Optional checks
 
 | Check | How |
 |-------|-----|
-| Group notifications | `TELEGRAM_GROUP_ID` + optional `TELEGRAM_NOTIF_THREAD_ID` |
-| Attachments in group tab | `TELEGRAM_GROUP_ID` + `TELEGRAM_ATTACHED_THREAD_ID` |
-| @mentions | Type `@username` in title, description, or comments; user gets a **DM** if they exist in DB with that username |
-| Avatars | Cached from Mini App `photo_url` or bot `getUserProfilePhotos` |
-| Cron / overdue | `GET /api/cron/reminders` with `Authorization: Bearer $CRON_SECRET` (in production `CRON_SECRET` is required) |
-| Webhook | `POST /api/webhook` with `TELEGRAM_WEBHOOK_SECRET` header if configured |
+| Group notifications | `TELEGRAM_GROUP_ID` + optional thread ids |
+| Attachments topic | `TELEGRAM_ATTACHED_THREAD_ID` |
+| @mentions | `@username` in task/comment texts |
+| Avatars | `photo_url` / `getUserProfilePhotos` caching |
+| Overdue reminders | `GET /api/cron/reminders` with **`Authorization: Bearer $CRON_SECRET`** (scheduler in Coolify / cron) |
+| Webhook | `POST /api/webhook` → `pnpm bot:setup` or manual `setWebhook` |
+
+---
 
 ## Telegram Mini App
 
-1. Create a bot with BotFather, get `BOT_TOKEN`.
-2. Register the Mini App URL in BotFather (`/newapp` or Menu Button) — must match **`NEXT_PUBLIC_APP_URL`** (HTTPS, no trailing slash).
+1. Create a bot, get **`BOT_TOKEN`**.
+2. Register the Mini App URL in BotFather — must match **`NEXT_PUBLIC_APP_URL`** (HTTPS, no trailing slash).
 
-### Open the app from your group
+### Open from a group
 
-1. Set **`NEXT_PUBLIC_APP_URL`** to your public HTTPS app URL (e.g. ngrok URL while developing).
-2. Register the [bot webhook](#bot-webhook) so commands work.
-3. Run menu setup (server must be running on port 4000):
+1. Set **`NEXT_PUBLIC_APP_URL`** to your public URL.
+2. Run **`pnpm bot:setup`** while the API is reachable (script uses **`NEXT_PUBLIC_APP_URL`** + `/api/webhook`).
 
    ```bash
    pnpm bot:setup
    ```
 
-   This sets the bot’s **Menu button** (“📋 Tasks”), registers `/tasks` and `/start` command hints, and **registers the webhook** at `{NEXT_PUBLIC_APP_URL}/api/webhook` (required for `/tasks` in groups).
+3. Add the bot to the group; **`/tasks`**, **`/start`**, **`/board`** replies include an Open Task Manager link (group rules differ from DM — see Grammy handlers).
 
-4. Add the bot to the group. When it joins, it posts a message with an **Open Task Manager** button.
-5. Anytime in the group, members can send:
-   - `/tasks`
-   - `/start`
-   - `/app` or `/board`
+Webhook troubleshooting and forum topics are unchanged from previous docs — see [`lib/bot-handlers.ts`](lib/bot-handlers.ts) and BotFather short name if needed.
 
-   The bot replies with an **Open Task Manager** button. In **groups**, Telegram only allows a `t.me/<bot>?startapp` link button (not `web_app` inline buttons). In **private chat** with the bot, the reply uses a Web App button.
-
-Optional: set `TELEGRAM_BOT_USERNAME` if `ctx.me` is unavailable; otherwise the bot username from the API is used for group links.
-
-Optional: BotFather **direct link** `https://t.me/<bot_username>?startapp` (if you configured a Mini App short name).
-
-If the webhook was failing with `BUTTON_TYPE_INVALID`, clear pending updates after deploying:
-
-```bash
-curl "https://api.telegram.org/bot<TOKEN>/deleteWebhook?drop_pending_updates=true"
-# then re-register webhook (pnpm bot:setup or your setWebhook flow)
-```
-
-### Forum topics (group tabs)
-
-If your group uses **Topics**, set two optional thread ids (same `message_thread_id` from `getUpdates`):
-
-| Env | Purpose |
-|-----|---------|
-| `TELEGRAM_NOTIF_THREAD_ID` | Task created/updated/deleted, manual notify, overdue cron |
-| `TELEGRAM_ATTACHED_THREAD_ID` | Files uploaded from the Mini App |
-
-**Find a thread id:** post in that tab → `getUpdates` → copy **`message_thread_id`** for that message.
-
-`TELEGRAM_TOPIC_ID` is still accepted as an alias for `TELEGRAM_NOTIF_THREAD_ID`.
-
-The bot must be in the group and allowed to post in those topics.
-
-3. Add the bot to your group if you want **group notifications** (`TELEGRAM_GROUP_ID`). **Members** lists whoever is stored in Postgres: opening the Kanban (**GET /api/tasks**), visiting **Members** (**GET /api/members**), creating tasks (**POST /api/tasks**), or [`/api/webhook`](app/api/webhook/route.ts) updates (`message` / `chat_member`). The list **grows when people actually use the app or hit the webhook** — Telegram does not hand you the full roster without admin-style APIs.
-
+---
 
 ## Bot webhook
 
-**`pnpm bot:setup` registers the webhook automatically** using `NEXT_PUBLIC_APP_URL` + `/api/webhook`. If `/tasks` does nothing, run `getWebhookInfo` — when `"url":""`, the bot never receives updates.
+**`pnpm bot:setup`** registers the webhook at **`{NEXT_PUBLIC_APP_URL}/api/webhook`**.
 
-Manual alternative:
+Manual `setWebhook` example:
 
-```
+```json
 POST https://api.telegram.org/bot<TOKEN>/setWebhook
-Body: {
-  "url": "https://your-app.vercel.app/api/webhook",
-  "secret_token": "<same as TELEGRAM_WEBHOOK_SECRET>",
+{
+  "url": "https://your-domain.com/api/webhook",
+  "secret_token": "<TELEGRAM_WEBHOOK_SECRET>",
   "allowed_updates": ["message", "chat_member", "my_chat_member"],
   "drop_pending_updates": true
 }
 ```
 
-`my_chat_member` is required so the bot can greet the group when added; `message` handles `/tasks` and user sync. In groups use **`/tasks@YourBotUsername`** (command is `/tasks`, not `/stasks`).
+---
 
 ## Scheduled overdue reminders
 
-- [`app/api/cron/reminders/route.ts`](app/api/cron/reminders/route.ts) notifies the group about overdue tasks.
-- [`vercel.json`](vercel.json) declares a daily cron (09:00 UTC). Adjust the schedule if needed.
-- In production **set `CRON_SECRET`** so only authenticated callers can hit the endpoint.
+- [`app/api/cron/reminders/route.ts`](app/api/cron/reminders/route.ts) posts overdue summaries.
+- **Vercel:** [`vercel.json`](vercel.json) can schedule a daily hit (if you deploy there).
+- **Coolify:** add a **Scheduled Task** (HTTP GET) to `https://<your-domain>/api/cron/reminders` with header **`Authorization: Bearer <CRON_SECRET>`** when **`CRON_SECRET`** is set.
 
-## Project layout
+---
+
+## Project layout (high level)
 
 | Path | Purpose |
 |------|---------|
-| `app/page.tsx` | Kanban board |
-| `app/members/page.tsx` | Member list |
-| `app/api/tasks/*` | Tasks CRUD + filters |
-| `app/api/webhook/route.ts` | Telegram updates (user upserts) |
-| `lib/auth.ts` | `initData` HMAC (`x-telegram-init-data`) |
-| `lib/bot-handlers.ts` | `/tasks`, `/start`, group join → Web App button |
-| `app/api/bot/setup/route.ts` | Configure menu button + command list |
+| `app/page.tsx` | Kanban (status tabs, reorder, drag-to-status) |
+| `app/notifications/page.tsx` | Notifications inbox (if used) |
+| `app/api/tasks/*` | Tasks CRUD, filters, **`POST /api/tasks/reorder`** |
+| `app/api/webhook/route.ts` | Telegram updates |
+| `lib/auth.ts` | `initData` / bypass |
+| `Dockerfile` | Production image for Coolify / Docker |
+| `prisma/` | Schema + migrations |
+
+---
 
 ## Scripts
 
-```bash
-pnpm dev             # Next.js dev (HMR WebSocket often fails through free ngrok)
-pnpm build           # Production build
-pnpm preview:tunnel  # Production server on :4000 — use with ngrok for Telegram Mini App testing
-pnpm db:migrate      # Prisma migrate dev (loads .env.local via dotenv-cli)
-pnpm bot:setup       # Menu button + commands + webhook (needs CRON_SECRET, server on :4000)
-```
+| Command | Purpose |
+|---------|---------|
+| `pnpm dev` | Next.js dev (:4000) |
+| `pnpm build` | Production build (standalone output → `.next/standalone`) |
+| `pnpm start` | Next production server (default Next port unless `PORT` set) |
+| `pnpm preview:tunnel` | **`next start --port 4000`** — pair with ngrok |
+| `pnpm db:migrate` | `prisma migrate dev` (+ `.env.local` via dotenv-cli) |
+| `pnpm db:migrate:deploy` | `prisma migrate deploy` (**set `DATABASE_URL` in shell or CI**) |
+| `pnpm db:studio` | Prisma Studio with `.env.local` |
+| `pnpm bot:setup` | Menu + webhook registration |
