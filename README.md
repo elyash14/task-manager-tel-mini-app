@@ -91,6 +91,19 @@ The repo includes a multi-stage **`Dockerfile`** (`node:20-bookworm-slim`, **pnp
 6. **Database migrations**: The image **does not** automatically run migrations. Before or after first deploy (when `DATABASE_URL` points at prod), run **`pnpm prisma migrate deploy`** from your CI or workstation, or Coolify **pre-deploy hook**, e.g.  
    `DATABASE_URL='<from Coolify>' pnpm prisma migrate deploy`  
    Use a machine that has **`pnpm`** + this repo cloned, **or** a one-shot job image that installs `prisma` and runs **`migrate deploy`** against the migrations in `prisma/migrations`.
+7. **Telegram menu + webhook (`/api/bot/setup`)**:  
+   - **From Coolify container terminal / `docker exec`:** use the image helper (**no `pnpm`** — Corepack/npm are not wired for production, and this image doesn’t include the repo). **`CRON_SECRET`** must exist in that container’s runtime env:
+
+     ```bash
+     telegram-bot-setup
+     ```
+
+     That `POST`s to **`http://127.0.0.1:${PORT}/api/bot/setup`** (`PORT` defaults to **3000**).  
+   - **From your laptop** (recommended if you prefer pnpm):
+
+     ```bash
+     BOT_SETUP_BASE_URL="https://<your-domain>" pnpm bot:setup
+     ```
 
 ### Docker build manually
 
@@ -151,7 +164,7 @@ Next **dev** uses **`/_next/webpack-hmr`**. Free ngrok often breaks that WebSock
 | @mentions | `@username` in task/comment texts |
 | Avatars | `photo_url` / `getUserProfilePhotos` caching |
 | Overdue reminders | `GET /api/cron/reminders` with **`Authorization: Bearer $CRON_SECRET`** (scheduler in Coolify / cron) |
-| Webhook | `POST /api/webhook` → `pnpm bot:setup` or manual `setWebhook` |
+| Webhook | `POST /api/webhook` → **`pnpm bot:setup`** (laptop), **`telegram-bot-setup`** (Coolify/container), or manual `setWebhook` |
 
 ---
 
@@ -163,10 +176,26 @@ Next **dev** uses **`/_next/webpack-hmr`**. Free ngrok often breaks that WebSock
 ### Open from a group
 
 1. Set **`NEXT_PUBLIC_APP_URL`** to your public URL.
-2. Run **`pnpm bot:setup`** while the API is reachable (script uses **`NEXT_PUBLIC_APP_URL`** + `/api/webhook`).
+2. Register menu + webhook (needs **`CRON_SECRET`**, **`BOT_TOKEN`**, and a reachable server).
+
+   **Coolify / Docker container terminal** — do **`not`** use **`pnpm bot:setup`**: production image has no repo and Corepack/cache is unreliable. Run:
+
+   ```bash
+   telegram-bot-setup
+   ```
+
+   Requires **`CRON_SECRET`** on that container (**`printenv CRON_SECRET`**). Uses **`http://127.0.0.1:${PORT}/api/bot/setup`** (default **`PORT=3000`**).
+
+   **Local dev** (Next on **4000**):
 
    ```bash
    pnpm bot:setup
+   ```
+
+   **Laptop → deployed HTTPS**:
+
+   ```bash
+   BOT_SETUP_BASE_URL="https://your-coolify-domain.example" pnpm bot:setup
    ```
 
 3. Add the bot to the group; **`/tasks`**, **`/start`**, **`/board`** replies include an Open Task Manager link (group rules differ from DM — see Grammy handlers).
@@ -177,7 +206,7 @@ Webhook troubleshooting and forum topics are unchanged from previous docs — se
 
 ## Bot webhook
 
-**`pnpm bot:setup`** registers the webhook at **`{NEXT_PUBLIC_APP_URL}/api/webhook`**.
+**`pnpm bot:setup`** (laptop/dev) or **`telegram-bot-setup`** (inside Docker) registers the webhook at **`{NEXT_PUBLIC_APP_URL}/api/webhook`**.
 
 Manual `setWebhook` example:
 
@@ -226,4 +255,5 @@ POST https://api.telegram.org/bot<TOKEN>/setWebhook
 | `pnpm db:migrate` | `prisma migrate dev` (+ `.env.local` via dotenv-cli) |
 | `pnpm db:migrate:deploy` | `prisma migrate deploy` (**set `DATABASE_URL` in shell or CI**) |
 | `pnpm db:studio` | Prisma Studio with `.env.local` |
-| `pnpm bot:setup` | Menu + webhook registration |
+| `pnpm bot:setup` | Menu + webhook (local dev / laptop; optional `BOT_SETUP_BASE_URL`) |
+| `telegram-bot-setup` | Same from **inside** the production container (Docker/Coolify; `curl` + `CRON_SECRET`) |

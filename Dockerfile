@@ -9,7 +9,7 @@ ENV PATH="$PNPM_HOME:$PATH"
 
 WORKDIR /app
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
   && rm -rf /var/lib/apt/lists/* \
   && corepack enable
 
@@ -38,13 +38,18 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 RUN groupadd --system --gid 1001 nodejs \
-  && useradd --system --uid 1001 --gid nodejs nextjs
+  && useradd --system --uid 1001 --gid nodejs --create-home --home-dir /home/nextjs nextjs
 
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# One-shot Telegram menu + webhook from Coolify/exec (no pnpm — production image has no repo)
+COPY scripts/container-bot-setup.sh /usr/local/bin/telegram-bot-setup
+RUN chmod 755 /usr/local/bin/telegram-bot-setup
+
 USER nextjs
+ENV HOME=/home/nextjs
 
 EXPOSE 3000
 
