@@ -7,6 +7,7 @@ import { KanbanBoard, type BoardTask } from "@/components/KanbanBoard";
 import { FilterBar, type ActiveFilters } from "@/components/FilterBar";
 import { TaskDrawer } from "@/components/TaskDrawer";
 import { ManualNotifyPanel } from "@/components/ManualNotifyPanel";
+import { UserAvatar } from "@/components/UserAvatar";
 import { useUser } from "@/providers/TelegramProvider";
 
 export default function Home() {
@@ -85,14 +86,29 @@ export default function Home() {
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="sticky top-0 z-40 border-b border-[var(--tg-hint)]/15 bg-[var(--tg-header-bg)]/95 px-4 py-3 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-bold text-[var(--tg-text)]">Tasks</h1>
+          <div className="flex items-center gap-3">
             {user && (
-              <p className="text-xs text-[var(--tg-hint)]">
-                {user.first_name}
-                {user.last_name ? ` ${user.last_name}` : ""}
-              </p>
+              <UserAvatar
+                user={{
+                  id: user.id,
+                  firstName: user.first_name,
+                  lastName: user.last_name,
+                  photoUrl: user.photo_url,
+                }}
+                size={36}
+                initData={initData}
+              />
             )}
+            <div>
+              <h1 className="text-lg font-bold text-[var(--tg-text)]">Tasks</h1>
+              {user && (
+                <p className="text-xs text-[var(--tg-hint)]">
+                  {user.first_name}
+                  {user.last_name ? ` ${user.last_name}` : ""}
+                  {user.username ? ` @${user.username}` : ""}
+                </p>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <FilterBar initData={initData} onFilterChange={setFilters} />

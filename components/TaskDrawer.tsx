@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { X, Loader2, Calendar, Tag, User, Flag } from "lucide-react";
 import { CommentThread } from "./CommentThread";
 import { AttachmentPanel } from "./AttachmentPanel";
-import { useUser } from "@/providers/TelegramProvider";
+import { MentionTextarea } from "./MentionTextarea";
 
 interface Member {
   id: number;
   firstName: string;
   lastName?: string;
   username?: string;
+  photoUrl?: string | null;
 }
 
 interface Task {
@@ -45,7 +46,6 @@ const STATUS_LABELS: Record<string, string> = {
 type Tab = "details" | "comments" | "attachments";
 
 export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDrawerProps) {
-  const { user } = useUser();
   const [tab, setTab] = useState<Tab>("details");
   const [task, setTask] = useState<Task | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -200,23 +200,24 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
               {/* Title */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--tg-hint)]">Title *</label>
-                <input
+                <MentionTextarea
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={setTitle}
+                  members={members}
                   placeholder="Task title"
-                  className="w-full rounded-xl border border-[var(--tg-hint)]/30 bg-[var(--tg-secondary-bg)] px-3 py-2.5 text-sm text-[var(--tg-text)] placeholder:text-[var(--tg-hint)] outline-none focus:border-[var(--tg-button)] transition-colors"
+                  multiline={false}
                 />
               </div>
 
               {/* Description */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--tg-hint)]">Description</label>
-                <textarea
+                <MentionTextarea
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={setDescription}
+                  members={members}
                   placeholder="Optional description…"
                   rows={3}
-                  className="w-full rounded-xl border border-[var(--tg-hint)]/30 bg-[var(--tg-secondary-bg)] px-3 py-2.5 text-sm text-[var(--tg-text)] placeholder:text-[var(--tg-hint)] outline-none focus:border-[var(--tg-button)] transition-colors resize-none"
                 />
               </div>
 
@@ -305,7 +306,7 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
               </div>
             </div>
           ) : tab === "comments" ? (
-            <CommentThread taskId={taskId!} initData={initData} />
+            <CommentThread taskId={taskId!} initData={initData} members={members} />
           ) : (
             <AttachmentPanel taskId={taskId!} initData={initData} />
           )}

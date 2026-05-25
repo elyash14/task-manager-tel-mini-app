@@ -3,20 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 import { Send, Trash2, Loader2 } from "lucide-react";
 import { useUser } from "@/providers/TelegramProvider";
+import { UserAvatar } from "./UserAvatar";
+import { MentionText } from "./MentionText";
+import { MentionTextarea, type MentionMember } from "./MentionTextarea";
 
 interface Comment {
   id: string;
   content: string;
   createdAt: string;
-  author: { id: number; firstName: string; lastName?: string; username?: string };
+  author: {
+    id: number;
+    firstName: string;
+    lastName?: string;
+    username?: string;
+    photoUrl?: string | null;
+  };
 }
 
 interface CommentThreadProps {
   taskId: string;
   initData: string;
+  members: MentionMember[];
 }
 
-export function CommentThread({ taskId, initData }: CommentThreadProps) {
+export function CommentThread({ taskId, initData, members }: CommentThreadProps) {
   const { user } = useUser();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,18 +88,15 @@ export function CommentThread({ taskId, initData }: CommentThreadProps) {
       {comments.length === 0 && (
         <p className="py-4 text-center text-sm text-[var(--tg-hint)]">No comments yet.</p>
       )}
-      <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
+      <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-1">
         {comments.map((c) => {
           const isMine = user?.id === c.author.id;
           return (
             <div key={c.id} className={`flex gap-2 ${isMine ? "flex-row-reverse" : ""}`}>
+              <UserAvatar user={c.author} size={28} initData={initData} />
               <div
-                className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                style={{ backgroundColor: "var(--tg-button)" }}
+                className={`group relative flex max-w-[75%] flex-col ${isMine ? "items-end" : "items-start"}`}
               >
-                {c.author.firstName[0]}
-              </div>
-              <div className={`group relative max-w-[75%] ${isMine ? "items-end" : "items-start"} flex flex-col`}>
                 <div
                   className={`rounded-2xl px-3 py-2 text-sm ${
                     isMine
@@ -97,15 +104,19 @@ export function CommentThread({ taskId, initData }: CommentThreadProps) {
                       : "bg-[var(--tg-secondary-bg)] text-[var(--tg-text)]"
                   }`}
                 >
-                  {c.content}
+                  <MentionText text={c.content} />
                 </div>
                 <span className="mt-0.5 text-[10px] text-[var(--tg-hint)]">
-                  {new Date(c.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  {new Date(c.createdAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
                 </span>
                 {isMine && (
                   <button
+                    type="button"
                     onClick={() => handleDelete(c.id)}
-                    className="absolute -top-1 -right-6 hidden group-hover:flex items-center justify-center text-[var(--tg-destructive)]"
+                    className="absolute -right-6 -top-1 hidden items-center justify-center text-[var(--tg-destructive)] group-hover:flex"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -117,20 +128,23 @@ export function CommentThread({ taskId, initData }: CommentThreadProps) {
         <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="flex gap-2 pt-1">
-        <input
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2 pt-1">
+        <MentionTextarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
+          members={members}
           placeholder="Add a comment…"
-          className="flex-1 rounded-xl border border-[var(--tg-hint)]/30 bg-[var(--tg-secondary-bg)] px-3 py-2 text-sm text-[var(--tg-text)] placeholder:text-[var(--tg-hint)] outline-none focus:border-[var(--tg-button)] transition-colors"
+          multiline={false}
+          className="flex-1"
         />
         <button
           type="submit"
           disabled={submitting || !text.trim()}
-          className="flex items-center justify-center rounded-xl px-3 py-2 transition-opacity disabled:opacity-40"
+          className="flex items-center justify-center gap-2 self-end rounded-xl px-4 py-2 text-sm font-medium transition-opacity disabled:opacity-40"
           style={{ backgroundColor: "var(--tg-button)", color: "var(--tg-button-text)" }}
         >
           {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+          Send
         </button>
       </form>
     </div>

@@ -1,27 +1,15 @@
 import { bot } from "./bot";
+import { getNotifThreadId, getTelegramGroupId } from "./telegram-config";
 
 export function escapeMarkdownV2(text: string): string {
   return text.replace(/[_*[\]()~`>#+\-=|{}.!\\]/g, "\\$&");
 }
 
-function parseTopicThreadId(): number | undefined {
-  const raw = process.env.TELEGRAM_TOPIC_ID?.trim();
-  if (!raw) return undefined;
-  const id = parseInt(raw, 10);
-  if (!Number.isFinite(id) || id <= 0) {
-    console.warn(
-      "[notify] TELEGRAM_TOPIC_ID must be a positive integer (forum topic / tab id). Ignoring."
-    );
-    return undefined;
-  }
-  return id;
-}
-
 export async function notifyGroup(message: string): Promise<void> {
-  const groupId = process.env.TELEGRAM_GROUP_ID;
+  const groupId = getTelegramGroupId();
   if (!groupId || !process.env.BOT_TOKEN) return;
 
-  const message_thread_id = parseTopicThreadId();
+  const message_thread_id = getNotifThreadId();
 
   try {
     await bot.api.sendMessage(groupId, message, {

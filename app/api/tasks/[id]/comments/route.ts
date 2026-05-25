@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
+import { notifyMentionedUsers } from "@/lib/mentions";
+import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
 
 export async function GET(
   request: NextRequest,
@@ -34,21 +36,25 @@ export async function POST(
     return NextResponse.json({ error: "Content is required" }, { status: 400 });
   }
 
-  // Ensure author exists
-  await prisma.user.upsert({
-    where: { id: user.id },
-    update: { username: user.username, firstName: user.first_name, lastName: user.last_name },
-    create: {
-      id: user.id,
-      username: user.username,
-      firstName: user.first_name,
-      lastName: user.last_name ?? "",
-    },
+  const task = await prisma.task.findUnique({
+    where: { id },
+    select: { id: true, title: true },
   });
+  if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+
+  await upsertTelegramUser(user);
 
   const comment = await prisma.comment.create({
-    data: { content, taskId: id, authorId: user.id },
+    data: { content: content.trim(), taskId: id, authorId: user.id },
     include: { author: true },
+  });
+
+  await notifyMentionedUsers({
+    texts: [content],
+    taskTitle: task.title,
+    context: "mentioned in a comment",
+    actorName: user.first_name,
+    excludeUserId: user.id,
   });
 
   return NextResponse.json(comment, { status: 201 });

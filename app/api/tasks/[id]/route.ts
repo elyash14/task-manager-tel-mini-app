@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
+import { notifyMentionedUsers } from "@/lib/mentions";
 import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
 import {
   parseTaskPriority,
@@ -164,6 +165,19 @@ export async function PATCH(
     await notifyGroup(
       `🔄 *Task Status Updated*\n*${escapeMarkdownV2(task.title)}*\n${escapeMarkdownV2(existing.status)} → ${escapeMarkdownV2(task.status)}`
     );
+  }
+
+  const mentionTexts: string[] = [];
+  if (title !== undefined) mentionTexts.push(title);
+  if (description !== undefined && description !== null) mentionTexts.push(description);
+  if (mentionTexts.length > 0) {
+    await notifyMentionedUsers({
+      texts: mentionTexts,
+      taskTitle: task.title,
+      context: "mentioned in a task update",
+      actorName: authUser.first_name,
+      excludeUserId: authUser.id,
+    });
   }
 
   return NextResponse.json(task);

@@ -1,6 +1,8 @@
 "use client";
 
 import { Clock, Paperclip, MessageSquare } from "lucide-react";
+import { UserAvatar } from "./UserAvatar";
+import { MentionText } from "./MentionText";
 
 interface Task {
   id: string;
@@ -10,7 +12,13 @@ interface Task {
   priority: string;
   labels: string[];
   dueDate?: string;
-  assignee?: { id: number; firstName: string; lastName?: string; username?: string } | null;
+  assignee?: {
+    id: number;
+    firstName: string;
+    lastName?: string;
+    username?: string;
+    photoUrl?: string | null;
+  } | null;
   _count?: { comments: number; attachments: number };
 }
 
@@ -29,9 +37,10 @@ const PRIORITY_ICONS: Record<string, string> = {
 interface TaskCardProps {
   task: Task;
   onClick: () => void;
+  initData?: string;
 }
 
-export function TaskCard({ task, onClick }: TaskCardProps) {
+export function TaskCard({ task, onClick, initData = "" }: TaskCardProps) {
   const isOverdue =
     task.dueDate && task.status !== "DONE" && new Date(task.dueDate) < new Date();
 
@@ -60,12 +69,14 @@ export function TaskCard({ task, onClick }: TaskCardProps) {
 
       {/* Title */}
       <h3 className="mb-2 text-sm font-semibold leading-snug text-[var(--tg-text)] line-clamp-2">
-        {task.title}
+        <MentionText text={task.title} />
       </h3>
 
       {/* Description */}
       {task.description && (
-        <p className="mb-3 text-xs text-[var(--tg-hint)] line-clamp-2">{task.description}</p>
+        <p className="mb-3 text-xs text-[var(--tg-hint)] line-clamp-2">
+          <MentionText text={task.description} />
+        </p>
       )}
 
       {/* Footer */}
@@ -97,14 +108,9 @@ export function TaskCard({ task, onClick }: TaskCardProps) {
         </div>
 
         {task.assignee && (
-          <div
-            className="flex h-6 w-6 items-center justify-center rounded-full text-[9px] font-bold text-white"
-            style={{ backgroundColor: "var(--tg-button)" }}
-            title={`${task.assignee.firstName} ${task.assignee.lastName ?? ""}`}
-          >
-            {task.assignee.firstName[0]}
-            {task.assignee.lastName?.[0] ?? ""}
-          </div>
+          <span title={`${task.assignee.firstName} ${task.assignee.lastName ?? ""}`}>
+            <UserAvatar user={task.assignee} size={24} initData={initData} />
+          </span>
         )}
       </div>
     </div>

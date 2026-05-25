@@ -10,6 +10,7 @@ export async function upsertTelegramUser(user: TelegramUser): Promise<void> {
       firstName: user.first_name,
       lastName: user.last_name ?? undefined,
       isBot: user.is_bot ?? false,
+      ...(user.photo_url ? { photoUrl: user.photo_url } : {}),
     },
     create: {
       id: user.id,
@@ -17,6 +18,7 @@ export async function upsertTelegramUser(user: TelegramUser): Promise<void> {
       firstName: user.first_name,
       lastName: user.last_name ?? "",
       isBot: user.is_bot ?? false,
+      photoUrl: user.photo_url ?? undefined,
     },
   });
 }

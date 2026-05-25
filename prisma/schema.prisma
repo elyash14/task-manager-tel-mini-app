@@ -15,6 +15,7 @@ model User {
   username  String?
   firstName String
   lastName  String?
+  photoUrl  String?  // Telegram profile photo URL (cached)
   isBot     Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

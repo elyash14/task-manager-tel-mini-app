@@ -1,0 +1,5 @@
+- show proper message if any of the environment does not set. for example in the attaching a file , there is no info message when user attache a file
+- show user avatar or picture
+- open the app from the group
+- mentioning users in the comments of the task
+- attaching the file just in a thread of the group.aa

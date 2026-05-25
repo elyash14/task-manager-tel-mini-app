@@ -10,6 +10,8 @@ interface TelegramUser {
   photo_url?: string;
 }
 
+export type { TelegramUser };
+
 interface TelegramContextValue {
   user: TelegramUser | null;
   isReady: boolean;

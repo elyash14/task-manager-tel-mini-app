@@ -79,9 +79,11 @@ function DroppableColumn({
 function DraggableTask({
   task,
   onCardClick,
+  initData,
 }: {
   task: BoardTask;
   onCardClick: () => void;
+  initData: string;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
@@ -104,7 +106,7 @@ function DraggableTask({
         <GripVertical size={18} strokeWidth={2} />
       </button>
       <div className="min-w-0 flex-1">
-        <TaskCard task={task} onClick={onCardClick} />
+        <TaskCard task={task} onClick={onCardClick} initData={initData} />
       </div>
     </div>
   );
@@ -188,6 +190,7 @@ export function KanbanBoard({ tasks, initData, onTaskClick, onRefresh }: KanbanB
               <DraggableTask
                 key={task.id}
                 task={task}
+                initData={initData}
                 onCardClick={() => onTaskClick(task.id)}
               />
             ))}
@@ -197,7 +200,7 @@ export function KanbanBoard({ tasks, initData, onTaskClick, onRefresh }: KanbanB
       <DragOverlay dropAnimation={{ duration: 180, easing: "ease-out" }}>
         {activeTask ? (
           <div className="w-[min(calc(100vw-96px),300px)] scale-[1.02] shadow-2xl">
-            <TaskCard task={activeTask} onClick={() => {}} />
+            <TaskCard task={activeTask} onClick={() => {}} initData={initData} />
           </div>
         ) : null}
       </DragOverlay>

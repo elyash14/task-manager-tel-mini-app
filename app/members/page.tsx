@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useUser } from "@/providers/TelegramProvider";
+import { UserAvatar } from "@/components/UserAvatar";
 
 interface Member {
   id: number;
   firstName: string;
   lastName?: string;
   username?: string;
+  photoUrl?: string | null;
   isBot?: boolean;
 }
 
@@ -74,13 +76,7 @@ export default function MembersPage() {
               key={m.id}
               className="flex items-center gap-3 rounded-2xl border border-[var(--tg-hint)]/15 bg-[var(--tg-secondary-bg)] px-4 py-3"
             >
-              <div
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-                style={{ backgroundColor: "var(--tg-button)" }}
-              >
-                {m.firstName[0]}
-                {m.lastName?.[0] ?? ""}
-              </div>
+              <UserAvatar user={m} size={40} initData={initData} />
               <div className="min-w-0">
                 <p className="font-medium text-[var(--tg-text)]">
                   {m.firstName} {m.lastName ?? ""}

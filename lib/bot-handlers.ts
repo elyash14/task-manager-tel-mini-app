@@ -1,0 +1,133 @@
+import { InlineKeyboard, type Context } from "grammy";
+import { bot } from "@/lib/bot";
+import {
+  getMiniAppUrl,
+  getTelegramMiniAppOpenLink,
+} from "@/lib/mini-app-url";
+import { prisma } from "@/lib/prisma";
+
+function isGroupChat(chatType?: string): boolean {
+  return chatType === "group" || chatType === "supergroup";
+}
+
+/**
+ * Private chats: web_app inline button.
+ * Groups: URL button (web_app inline is rejected with BUTTON_TYPE_INVALID).
+ */
+function openTaskManagerKeyboard(
+  chatType?: string,
+  botUsername?: string
+): InlineKeyboard | undefined {
+  const inGroup = isGroupChat(chatType);
+
+  if (inGroup) {
+    const link = getTelegramMiniAppOpenLink(botUsername);
+    if (!link) return undefined;
+    return new InlineKeyboard().url("📋 Open Task Manager", link);
+  }
+
+  const appUrl = getMiniAppUrl();
+  if (!appUrl) return undefined;
+  return new InlineKeyboard().webApp("📋 Open Task Manager", appUrl);
+}
+
+async function upsertFromTelegramUser(u: {
+  id: number;
+  username?: string;
+  first_name: string;
+  last_name?: string;
+  is_bot?: boolean;
+}) {
+  await prisma.user.upsert({
+    where: { id: u.id },
+    update: {
+      username: u.username,
+      firstName: u.first_name,
+      lastName: u.last_name,
+      isBot: u.is_bot ?? false,
+    },
+    create: {
+      id: u.id,
+      username: u.username,
+      firstName: u.first_name,
+      lastName: u.last_name ?? "",
+      isBot: u.is_bot ?? false,
+    },
+  });
+}
+
+async function replyOpenMiniApp(ctx: Context, intro: string) {
+  const keyboard = openTaskManagerKeyboard(ctx.chat?.type, ctx.me?.username);
+
+  if (!keyboard) {
+    await ctx.reply(
+      "Task Manager URL is not configured. Set NEXT_PUBLIC_APP_URL (and ensure the bot has a username for group links)."
+    );
+    return;
+  }
+
+  try {
+    await ctx.reply(intro, { reply_markup: keyboard });
+  } catch (err) {
+    console.error("[bot] replyOpenMiniApp failed:", err);
+    const fallback =
+      getTelegramMiniAppOpenLink(ctx.me?.username) ?? getMiniAppUrl();
+    if (fallback) {
+      await ctx.reply(`${intro}\n\nOpen: ${fallback}`);
+    }
+  }
+}
+
+const OPEN_IN_GROUP =
+  "Tap the button below to open the task board in Telegram. You can also send /tasks anytime.";
+
+const OPEN_IN_PRIVATE =
+  "Welcome! Tap the button below to open your team's task board.";
+
+async function handleOpenCommand(ctx: Context) {
+  if (ctx.from) await upsertFromTelegramUser(ctx.from);
+
+  const inGroup = isGroupChat(ctx.chat?.type);
+  await replyOpenMiniApp(ctx, inGroup ? OPEN_IN_GROUP : OPEN_IN_PRIVATE);
+}
+
+bot.command("start", handleOpenCommand);
+bot.command(["tasks", "app", "board"], handleOpenCommand);
+
+bot.on("my_chat_member", async (ctx) => {
+  const chat = ctx.chat;
+  if (!chat || !isGroupChat(chat.type)) return;
+
+  const was = ctx.myChatMember.old_chat_member.status;
+  const now = ctx.myChatMember.new_chat_member.status;
+  const joined =
+    (was === "left" || was === "kicked") &&
+    (now === "member" || now === "administrator");
+  if (!joined) return;
+
+  await replyOpenMiniApp(
+    ctx,
+    "Task Manager is connected to this group. Tap below to open the board, or send /tasks anytime."
+  );
+});
+
+bot.on("chat_member", async (ctx) => {
+  const member = ctx.chatMember.new_chat_member;
+  const u = member.user;
+  const status = member.status;
+
+  if (status === "left" || status === "kicked") return;
+
+  await upsertFromTelegramUser(u);
+});
+
+bot.on("message", async (ctx) => {
+  const u = ctx.from;
+  if (!u) return;
+
+  await upsertFromTelegramUser(u);
+});
+
+bot.catch((err) => {
+  console.error("[bot] handler error:", err);
+});

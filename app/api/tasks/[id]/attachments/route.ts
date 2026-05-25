@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
+import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
 import { uploadToTelegram, getTelegramFileUrl } from "@/lib/telegram-files";
 
 export async function GET(
@@ -43,24 +44,29 @@ export async function POST(
 
   const { id } = await params;
 
-  // Ensure uploader exists
-  await prisma.user.upsert({
-    where: { id: user.id },
-    update: { username: user.username, firstName: user.first_name, lastName: user.last_name },
-    create: {
-      id: user.id,
-      username: user.username,
-      firstName: user.first_name,
-      lastName: user.last_name ?? "",
-    },
+  const task = await prisma.task.findUnique({
+    where: { id },
+    select: { title: true },
   });
+  if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+
+  await upsertTelegramUser(user);
 
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "No file provided" }, { status: 400 });
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const fileId = await uploadToTelegram(buffer, file.name, file.type);
+  let fileId: string;
+  try {
+    fileId = await uploadToTelegram(buffer, file.name, file.type, task.title);
+  } catch (err) {
+    console.error("Attachment upload failed:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Upload failed" },
+      { status: 500 }
+    );
+  }
 
   const attachment = await prisma.attachment.create({
     data: {

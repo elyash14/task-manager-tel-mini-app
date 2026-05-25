@@ -6,6 +6,7 @@ export interface TelegramUser {
   first_name: string;
   last_name?: string;
   is_bot?: boolean;
+  photo_url?: string;
 }
 
 const DEV_MOCK_USER: TelegramUser = {

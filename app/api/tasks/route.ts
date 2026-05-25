@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
+import { notifyMentionedUsers } from "@/lib/mentions";
 import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
 import {
   parseTaskPriority,
@@ -177,6 +178,14 @@ export async function POST(request: NextRequest) {
   await notifyGroup(
     `📋 *New Task Created*\n*${escapeMarkdownV2(title)}*\nby ${escapeMarkdownV2(user.first_name)}`
   );
+
+  await notifyMentionedUsers({
+    texts: [title, description ?? ""],
+    taskTitle: title,
+    context: "mentioned in a new task",
+    actorName: user.first_name,
+    excludeUserId: user.id,
+  });
 
   return NextResponse.json(task, { status: 201 });
 }

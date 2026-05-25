@@ -38,12 +38,14 @@ pnpm db:migrate
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `BOT_TOKEN` | Yes (prod) | From [@BotFather](https://t.me/BotFather) |
-| `TELEGRAM_GROUP_ID` | For group posts | e.g. `-100…` (supergroup) |
-| `TELEGRAM_TOPIC_ID` | Optional | Forum **tab/topic** id — all `notifyGroup` messages go to that topic only (see below) |
-| `TELEGRAM_STORAGE_CHAT_ID` | For attachments | Chat ID where the bot uploads files as documents |
-| `NEXT_PUBLIC_APP_URL` | Deploy | Public app URL |
+| `TELEGRAM_GROUP_ID` | For group posts | e.g. `-100…` (supergroup with topics) |
+| `TELEGRAM_NOTIF_THREAD_ID` | Optional | Forum tab for **task notifications** (`message_thread_id`) |
+| `TELEGRAM_ATTACHED_THREAD_ID` | Optional | Forum tab where **file uploads** are posted as documents |
+| `TELEGRAM_STORAGE_CHAT_ID` | Legacy fallback | Used for attachments only if `TELEGRAM_GROUP_ID` is unset |
+| `NEXT_PUBLIC_APP_URL` | **Required for group open button** | HTTPS URL of the Mini App (ngrok / Vercel) — same URL as in BotFather |
 | `CRON_SECRET` | **Production cron** | Long random secret; cron route requires `Authorization: Bearer <CRON_SECRET>` in production. Set the same value in Vercel project env so [Vercel Cron](https://vercel.com/docs/cron-jobs) can authenticate. |
 | `TELEGRAM_WEBHOOK_SECRET` | Recommended | Passed to Telegram `setWebhook` as `secret_token`; webhook handler checks `x-telegram-bot-api-secret-token`. |
+| `TELEGRAM_MINI_APP_SHORT_NAME` | If no main Mini App | BotFather Mini App short name → group button uses `https://t.me/<bot>/<short_name>` |
 | `DEV_BYPASS_AUTH` | Dev only | If `true`: use a **mock user** only when `initData` is missing or invalid (e.g. desktop browser). Valid Telegram `initData` still authenticates your **real user** (needs **`BOT_TOKEN`**) so Members matches Telegram. Never enable in production. |
 
 ### 3. Install and migrate
@@ -107,41 +109,84 @@ pnpm preview:tunnel   # same port as dev (4000) for ngrok: ngrok http 4000
 
 | Check | How |
 |-------|-----|
-| Group notifications | Set `TELEGRAM_GROUP_ID`; create/complete/assign tasks |
-| Attachments | Set `TELEGRAM_STORAGE_CHAT_ID` |
+| Group notifications | `TELEGRAM_GROUP_ID` + optional `TELEGRAM_NOTIF_THREAD_ID` |
+| Attachments in group tab | `TELEGRAM_GROUP_ID` + `TELEGRAM_ATTACHED_THREAD_ID` |
+| @mentions | Type `@username` in title, description, or comments; user gets a **DM** if they exist in DB with that username |
+| Avatars | Cached from Mini App `photo_url` or bot `getUserProfilePhotos` |
 | Cron / overdue | `GET /api/cron/reminders` with `Authorization: Bearer $CRON_SECRET` (in production `CRON_SECRET` is required) |
 | Webhook | `POST /api/webhook` with `TELEGRAM_WEBHOOK_SECRET` header if configured |
 
 ## Telegram Mini App
 
 1. Create a bot with BotFather, get `BOT_TOKEN`.
-2. Register the Mini App URL (Mini App URL = your deployed `https://…` root).
-### Notifications in a specific group tab (forum topic)
+2. Register the Mini App URL in BotFather (`/newapp` or Menu Button) — must match **`NEXT_PUBLIC_APP_URL`** (HTTPS, no trailing slash).
 
-If your group uses **Topics** (multiple tabs), set **`TELEGRAM_TOPIC_ID`** to the topic’s numeric id. The app passes it to Telegram as `message_thread_id` on every group notification (tasks, manual notify, overdue cron).
+### Open the app from your group
 
-**Find the topic id:**
+1. Set **`NEXT_PUBLIC_APP_URL`** to your public HTTPS app URL (e.g. ngrok URL while developing).
+2. Register the [bot webhook](#bot-webhook) so commands work.
+3. Run menu setup (server must be running on port 4000):
 
-1. Post any message in the **tab** where you want notifications.
-2. Call `https://api.telegram.org/bot<TOKEN>/getUpdates` and find that message.
-3. Use the **`message_thread_id`** field (positive integer, e.g. `42`) as `TELEGRAM_TOPIC_ID`.
+   ```bash
+   pnpm bot:setup
+   ```
 
-The bot must be in the group and able to post in that topic. **`TELEGRAM_GROUP_ID`** stays the group’s chat id (`-100…`); **`TELEGRAM_TOPIC_ID`** picks the tab inside it.
+   This sets the bot’s **Menu button** (“📋 Tasks”), registers `/tasks` and `/start` command hints, and **registers the webhook** at `{NEXT_PUBLIC_APP_URL}/api/webhook` (required for `/tasks` in groups).
+
+4. Add the bot to the group. When it joins, it posts a message with an **Open Task Manager** button.
+5. Anytime in the group, members can send:
+   - `/tasks`
+   - `/start`
+   - `/app` or `/board`
+
+   The bot replies with an **Open Task Manager** button. In **groups**, Telegram only allows a `t.me/<bot>?startapp` link button (not `web_app` inline buttons). In **private chat** with the bot, the reply uses a Web App button.
+
+Optional: set `TELEGRAM_BOT_USERNAME` if `ctx.me` is unavailable; otherwise the bot username from the API is used for group links.
+
+Optional: BotFather **direct link** `https://t.me/<bot_username>?startapp` (if you configured a Mini App short name).
+
+If the webhook was failing with `BUTTON_TYPE_INVALID`, clear pending updates after deploying:
+
+```bash
+curl "https://api.telegram.org/bot<TOKEN>/deleteWebhook?drop_pending_updates=true"
+# then re-register webhook (pnpm bot:setup or your setWebhook flow)
+```
+
+### Forum topics (group tabs)
+
+If your group uses **Topics**, set two optional thread ids (same `message_thread_id` from `getUpdates`):
+
+| Env | Purpose |
+|-----|---------|
+| `TELEGRAM_NOTIF_THREAD_ID` | Task created/updated/deleted, manual notify, overdue cron |
+| `TELEGRAM_ATTACHED_THREAD_ID` | Files uploaded from the Mini App |
+
+**Find a thread id:** post in that tab → `getUpdates` → copy **`message_thread_id`** for that message.
+
+`TELEGRAM_TOPIC_ID` is still accepted as an alias for `TELEGRAM_NOTIF_THREAD_ID`.
+
+The bot must be in the group and allowed to post in those topics.
 
 3. Add the bot to your group if you want **group notifications** (`TELEGRAM_GROUP_ID`). **Members** lists whoever is stored in Postgres: opening the Kanban (**GET /api/tasks**), visiting **Members** (**GET /api/members**), creating tasks (**POST /api/tasks**), or [`/api/webhook`](app/api/webhook/route.ts) updates (`message` / `chat_member`). The list **grows when people actually use the app or hit the webhook** — Telegram does not hand you the full roster without admin-style APIs.
 
 
 ## Bot webhook
 
-Point Telegram updates at your deployment:
+**`pnpm bot:setup` registers the webhook automatically** using `NEXT_PUBLIC_APP_URL` + `/api/webhook`. If `/tasks` does nothing, run `getWebhookInfo` — when `"url":""`, the bot never receives updates.
+
+Manual alternative:
 
 ```
 POST https://api.telegram.org/bot<TOKEN>/setWebhook
 Body: {
   "url": "https://your-app.vercel.app/api/webhook",
-  "secret_token": "<same as TELEGRAM_WEBHOOK_SECRET>"
+  "secret_token": "<same as TELEGRAM_WEBHOOK_SECRET>",
+  "allowed_updates": ["message", "chat_member", "my_chat_member"],
+  "drop_pending_updates": true
 }
 ```
+
+`my_chat_member` is required so the bot can greet the group when added; `message` handles `/tasks` and user sync. In groups use **`/tasks@YourBotUsername`** (command is `/tasks`, not `/stasks`).
 
 ## Scheduled overdue reminders
 
@@ -158,6 +203,8 @@ Body: {
 | `app/api/tasks/*` | Tasks CRUD + filters |
 | `app/api/webhook/route.ts` | Telegram updates (user upserts) |
 | `lib/auth.ts` | `initData` HMAC (`x-telegram-init-data`) |
+| `lib/bot-handlers.ts` | `/tasks`, `/start`, group join → Web App button |
+| `app/api/bot/setup/route.ts` | Configure menu button + command list |
 
 ## Scripts
 
@@ -166,4 +213,5 @@ pnpm dev             # Next.js dev (HMR WebSocket often fails through free ngrok
 pnpm build           # Production build
 pnpm preview:tunnel  # Production server on :4000 — use with ngrok for Telegram Mini App testing
 pnpm db:migrate      # Prisma migrate dev (loads .env.local via dotenv-cli)
+pnpm bot:setup       # Menu button + commands + webhook (needs CRON_SECRET, server on :4000)
 ```
