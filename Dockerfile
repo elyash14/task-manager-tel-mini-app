@@ -48,6 +48,12 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY scripts/container-bot-setup.sh /usr/local/bin/telegram-bot-setup
 RUN chmod 755 /usr/local/bin/telegram-bot-setup
 
+# Prisma migrations (schema + CLI — keep prisma@ version aligned with package.json)
+COPY prisma ./prisma
+COPY scripts/container-migrate-deploy.sh /usr/local/bin/db-migrate-deploy
+RUN chmod 755 /usr/local/bin/db-migrate-deploy \
+  && npm install -g prisma@6.19.3
+
 USER nextjs
 ENV HOME=/home/nextjs
 

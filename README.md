@@ -43,7 +43,7 @@ pnpm install
 pnpm db:migrate
 ```
 
-`db:migrate` runs **`prisma migrate dev`** with **`dotenv -e .env.local`** (loads your local env).
+`db:migrate` runs **`prisma migrate dev`** with **`dotenv -e .env.local`** (loads your local env). Requires **`pnpm install`** so **`dotenv-cli`** and **`prisma`** exist in **`node_modules/.bin`**.
 
 Production / CI against an existing DB (no prompts):
 
@@ -88,9 +88,15 @@ The repo includes a multi-stage **`Dockerfile`** (`node:20-bookworm-slim`, **pnp
 3. **Runtime environment**: Paste the same table env vars as in [§2 Environment variables](#2-environment-variables) (at minimum `DATABASE_URL`, `BOT_TOKEN`, `NEXT_PUBLIC_APP_URL`, etc.).
 4. **Build variables**: Any **`NEXT_PUBLIC_*`** variables must be defined for the **Docker build**, because Next inlines them into the browser bundle. In Coolify, mirror them under “Build Variables” / “Build Secrets” exactly as production (especially **`NEXT_PUBLIC_APP_URL`**).
 5. **Published port**: Map the container **`3000`** (or rely on **`PORT`** if Coolify injects one — Next honours `process.env.PORT`).
-6. **Database migrations**: The image **does not** automatically run migrations. Before or after first deploy (when `DATABASE_URL` points at prod), run **`pnpm prisma migrate deploy`** from your CI or workstation, or Coolify **pre-deploy hook**, e.g.  
-   `DATABASE_URL='<from Coolify>' pnpm prisma migrate deploy`  
-   Use a machine that has **`pnpm`** + this repo cloned, **or** a one-shot job image that installs `prisma` and runs **`migrate deploy`** against the migrations in `prisma/migrations`.
+6. **Database migrations:** The app does **not** auto-migrate on boot.  
+   - **Coolify / Docker (production image):** open the app container terminal and run (requires **`DATABASE_URL`** in the container env — Coolify usually injects it):
+
+     ```bash
+     db-migrate-deploy
+     ```
+
+     Rebuild/redeploy after pulling the latest `Dockerfile`, which ships **`prisma/`** and **`prisma@6.19.3`** globally (avoids `npx prisma` installing Prisma **7**).  
+   - **Local / CI:** from the repo clone: `DATABASE_URL=… pnpm db:migrate:deploy` (or **`pnpm db:migrate`** for interactive `migrate dev`; that needs **`pnpm install`** so **`dotenv-cli`** exists — see Scripts).
 7. **Telegram menu + webhook (`/api/bot/setup`)**:  
    - **From Coolify container terminal / `docker exec`:** use the image helper (**no `pnpm`** — Corepack/npm are not wired for production, and this image doesn’t include the repo). **`CRON_SECRET`** must exist in that container’s runtime env:
 
@@ -119,6 +125,12 @@ docker run --rm -p 3000:3000 \
 ```
 
 Rebuild whenever you change **`NEXT_PUBLIC_*`** (client bundle depends on build-time env).
+
+### Migrations in the production container
+
+- **`pnpm db:migrate`** is **local only** (`migrate dev` + **dotenv-cli**). The production image does not include **dotenv-cli** → **`dotenv: not found`**.
+- **`npx prisma`** without a pinned version can pull **Prisma 7**, while this app uses **6.x**, and older images had **no `/app/prisma`** tree.
+- Redeploy from the current Dockerfile, then in the Coolify container run **`db-migrate-deploy`** (**`DATABASE_URL`** must be present in that environment).
 
 ---
 
@@ -252,8 +264,9 @@ POST https://api.telegram.org/bot<TOKEN>/setWebhook
 | `pnpm build` | Production build (standalone output → `.next/standalone`) |
 | `pnpm start` | Next production server (default Next port unless `PORT` set) |
 | `pnpm preview:tunnel` | **`next start --port 4000`** — pair with ngrok |
-| `pnpm db:migrate` | `prisma migrate dev` (+ `.env.local` via dotenv-cli) |
-| `pnpm db:migrate:deploy` | `prisma migrate deploy` (**set `DATABASE_URL` in shell or CI**) |
+| `pnpm db:migrate` | Local **`migrate dev`** (loads `.env.local` via **dotenv-cli** — requires full **`pnpm install`**, not production Docker) |
+| `pnpm db:migrate:deploy` | **`prisma migrate deploy`** from repo (set **`DATABASE_URL`**) |
+| `db-migrate-deploy` | **`prisma migrate deploy`** inside **Docker/Coolify** (uses bundled schema + **`prisma@6.19.3`**) |
 | `pnpm db:studio` | Prisma Studio with `.env.local` |
 | `pnpm bot:setup` | Menu + webhook (local dev / laptop; optional `BOT_SETUP_BASE_URL`) |
 | `telegram-bot-setup` | Same from **inside** the production container (Docker/Coolify; `curl` + `CRON_SECRET`) |
