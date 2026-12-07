@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireTaskAccess, sameUserId } from "@/lib/project-auth";
+import { hasRole, requireTaskAccess, sameUserId } from "@/lib/project-auth";
 import { uploadToTelegram, getTelegramFileUrl } from "@/lib/telegram-files";
 
 export async function GET(
@@ -80,7 +80,7 @@ export async function DELETE(
   const { id } = await params;
   const auth = await requireTaskAccess(request, id);
   if (!auth.ok) return auth.response;
-  const { user } = auth.ctx;
+  const { user, membership } = auth.ctx;
 
   const url = new URL(request.url);
   const attachmentId = url.searchParams.get("attachmentId");
@@ -93,7 +93,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  if (!sameUserId(att.uploadedById, user.id)) {
+  if (!sameUserId(att.uploadedById, user.id) && !hasRole(membership, "ADMIN")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

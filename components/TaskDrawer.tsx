@@ -132,7 +132,12 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
 
   async function handleDelete() {
     if (!taskId || !confirm("Delete this task?")) return;
-    await api(`/api/tasks/${taskId}`, { method: "DELETE", headers: { "x-telegram-init-data": initData } });
+    const res = await api(`/api/tasks/${taskId}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      alert(data.error ?? "Could not delete this task.");
+      return;
+    }
     onSaved();
     onClose();
   }

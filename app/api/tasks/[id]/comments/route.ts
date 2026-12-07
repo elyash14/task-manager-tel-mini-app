@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireTaskAccess, sameUserId } from "@/lib/project-auth";
+import { hasRole, requireTaskAccess, sameUserId } from "@/lib/project-auth";
 import { notifyMentionedUsers } from "@/lib/mentions";
 
 export async function GET(
@@ -61,7 +61,7 @@ export async function DELETE(
   const { id } = await params;
   const auth = await requireTaskAccess(request, id);
   if (!auth.ok) return auth.response;
-  const { user } = auth.ctx;
+  const { user, membership } = auth.ctx;
 
   const url = new URL(request.url);
   const commentId = url.searchParams.get("commentId");
@@ -73,7 +73,7 @@ export async function DELETE(
   if (!comment || comment.taskId !== id) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  if (!sameUserId(comment.authorId, user.id)) {
+  if (!sameUserId(comment.authorId, user.id) && !hasRole(membership, "ADMIN")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

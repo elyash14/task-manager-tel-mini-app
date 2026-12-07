@@ -67,6 +67,7 @@ DATABASE_URL='postgresql://…' pnpm db:migrate:deploy
 | `TELEGRAM_MINI_APP_SHORT_NAME` | If no main Mini App | BotFather Mini App short name → group links `https://t.me/<bot>/<short_name>` |
 | `DEFAULT_PROJECT_ID` | Optional | Project used when a request has no `x-project-id` header. Defaults to `default` (the project the migration moves existing data into). The `TELEGRAM_GROUP_ID` / `*_THREAD_ID` / `TELEGRAM_STORAGE_CHAT_ID` vars apply only to this project, until it has its own chat/topic ids stored in the DB. |
 | `DEFAULT_PROJECT_AUTO_JOIN` | Optional | Default `true`: any authenticated Telegram user is added to the default project on first use (the old single-project behaviour). Set `false` to require joining through the project's Telegram group. |
+| `TELEGRAM_API_ROOT` | Optional | Base URL of a self-hosted Bot API server (or a local fake for tests). Defaults to `https://api.telegram.org`. |
 | `DEV_BYPASS_AUTH` | Dev only | If `true`, API accepts a mock user when `initData` is missing (desktop browser). **Never enable in production.** |
 
 ### 3. Run the dev server
@@ -253,7 +254,24 @@ Every task, notification and member belongs to a **project**. A project is usual
 - **Pages:** `/` is the project picker; each board lives at `/p/<projectId>` (`/members`, `/notifications`, `/notify` under it).
 - **API scoping:** the client sends `x-project-id` with every project-level call (via `useApi()` in [`providers/ProjectProvider.tsx`](providers/ProjectProvider.tsx)); the server checks membership in [`lib/project-auth.ts`](lib/project-auth.ts). Task-level routes (`/api/tasks/<id>/…`) resolve the project from the task.
 - **Project API:** `GET/POST /api/projects` (list mine / create personal), `GET/PATCH /api/projects/<id>` (details / rename — admins only).
-- **Existing data** was migrated into the project with id `default`, which still uses the `TELEGRAM_*` env vars for its group and topics.
+- **Existing data** was migrated into the project with id `default`, which still uses the `TELEGRAM_*` env vars for its group and topics. The first time the bot sees the `TELEGRAM_GROUP_ID` group (e.g. `/tasks` there), that group is bound to the default project in the DB.
+
+### Groups and the bot
+
+| Event in Telegram | What happens |
+|---|---|
+| Bot added to a group | A project named after the group is created (or an archived one restored). Whoever added the bot is its **OWNER**. |
+| Bot removed from the group | The project is **archived** (hidden, data kept). Re-adding the bot restores it. |
+| `/tasks` in a group the bot was already in | Creates the project on first use. |
+| Someone writes in the group | They become a project **MEMBER**. |
+| Member promoted / demoted / leaves | Role becomes **ADMIN** / **MEMBER**, or they are removed. The OWNER is never demoted or removed. Needs the bot to be a group **admin** (Telegram only sends `chat_member` updates to admins). |
+| Group upgraded to a supergroup | The project follows the new chat id. |
+| Someone opens the board before ever writing | The app asks Telegram (`getChatMember`) and adds them if they are in the group. |
+| `/settopic notifications` or `/settopic files` inside a forum topic | Group or project admins choose where task updates / attachments are posted. Sent in General, it goes back to General. |
+
+**Roles:** OWNER and ADMIN can rename the project and delete any task, comment or attachment; MEMBERs can delete only their own.
+
+Once your existing group members have been synced, set `DEFAULT_PROJECT_AUTO_JOIN=false` so the default project is no longer open to every Telegram user.
 
 ---
 
@@ -269,6 +287,7 @@ Every task, notification and member belongs to a **project**. A project is usual
 | `app/api/webhook/route.ts` | Telegram updates |
 | `lib/auth.ts` | `initData` / bypass |
 | `lib/project-auth.ts` | Project membership checks for every API route |
+| `lib/project-sync.ts` | Keeps projects in step with Telegram groups (create, archive, migrate, roles, topics) |
 | `Dockerfile` | Production image for Coolify / Docker |
 | `prisma/` | Schema + migrations |
 

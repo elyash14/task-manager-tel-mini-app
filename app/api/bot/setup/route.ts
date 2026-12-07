@@ -44,6 +44,10 @@ export async function POST(request: NextRequest) {
     await bot.api.setMyCommands([
       { command: "tasks", description: "Open task board" },
       { command: "start", description: "Open task manager" },
+      {
+        command: "settopic",
+        description: "Admins: use this forum topic for notifications or files",
+      },
     ]);
 
     const webhook = await registerTelegramWebhook(bot.api, {

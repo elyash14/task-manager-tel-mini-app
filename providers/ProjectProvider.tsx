@@ -126,7 +126,7 @@ export function ProjectProvider({
           forgetLastProject();
           setError(
             res.status === 403
-              ? "You are not a member of this project."
+              ? "You are not a member of this project. Join its Telegram group, then open it again."
               : "This project does not exist or was archived."
           );
           return;

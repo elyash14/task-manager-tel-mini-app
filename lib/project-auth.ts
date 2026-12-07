@@ -3,6 +3,7 @@ import type { Project, ProjectMember, ProjectRole, Task } from "@prisma/client";
 import { getAuthUser, type TelegramUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_PROJECT_ID } from "@/lib/project-telegram";
+import { telegramRoleInProjectChat } from "@/lib/project-sync";
 import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
 
 export interface ProjectContext {
@@ -70,6 +71,19 @@ async function loadMembership(
     });
   }
 
+  // Not recorded yet, but maybe in the project's Telegram group (e.g. opened the
+  // board from the group link before ever writing there): ask Telegram.
+  if (!membership) {
+    const role = await telegramRoleInProjectChat(project, user.id);
+    if (role) {
+      membership = await prisma.projectMember.upsert({
+        where: { projectId_userId: { projectId, userId: user.id } },
+        create: { projectId, userId: user.id, role },
+        update: {},
+      });
+    }
+  }
+
   if (!membership) return fail(403, "You are not a member of this project");
   return { ok: true, ctx: { user, project, membership } };
 }
@@ -90,7 +104,7 @@ export async function requireProjectMember(
   const result = await loadMembership(user, options.projectId ?? getRequestedProjectId(request));
   if (!result.ok) return result;
 
-  if (options.minRole && ROLE_RANK[result.ctx.membership.role] < ROLE_RANK[options.minRole]) {
+  if (options.minRole && !hasRole(result.ctx.membership, options.minRole)) {
     return fail(403, "Insufficient project role");
   }
   return result;
@@ -117,6 +131,11 @@ export async function requireTaskAccess(
     return result.response.status === 403 ? fail(404, "Not found") : result;
   }
   return { ok: true, ctx: { ...result.ctx, task } };
+}
+
+/** True when the membership's role is at least `minRole`. */
+export function hasRole(membership: Pick<ProjectMember, "role">, minRole: ProjectRole): boolean {
+  return ROLE_RANK[membership.role] >= ROLE_RANK[minRole];
 }
 
 /** True when `userId` is a member of the project (used to validate assignees). */

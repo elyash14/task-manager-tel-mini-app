@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
+  hasRole,
   isProjectMember,
   requireTaskAccess,
   sameUserId,
@@ -253,7 +254,14 @@ export async function DELETE(
   const { id } = await params;
   const auth = await requireTaskAccess(request, id);
   if (!auth.ok) return auth.response;
-  const { user, project, task: existing } = auth.ctx;
+  const { user, project, membership, task: existing } = auth.ctx;
+
+  if (!sameUserId(existing.createdById, user.id) && !hasRole(membership, "ADMIN")) {
+    return NextResponse.json(
+      { error: "Only the task creator or a project admin can delete this task" },
+      { status: 403 }
+    );
+  }
 
   await recordBroadcastNotification({
     projectId: project.id,

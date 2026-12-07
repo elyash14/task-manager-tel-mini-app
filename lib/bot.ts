@@ -24,7 +24,12 @@ function resolveBotToken(): string {
 
 const globalForBot = globalThis as unknown as { bot: Bot | undefined };
 
-export const bot: Bot = globalForBot.bot ?? new Bot(resolveBotToken());
+/** Optional self-hosted Bot API server (or a local fake for tests), e.g. http://localhost:8081 */
+const apiRoot = process.env.TELEGRAM_API_ROOT?.trim().replace(/\/$/, "");
+
+export const bot: Bot =
+  globalForBot.bot ??
+  new Bot(resolveBotToken(), apiRoot ? { client: { apiRoot } } : undefined);
 
 if (process.env.NODE_ENV !== "production") {
   globalForBot.bot = bot;
