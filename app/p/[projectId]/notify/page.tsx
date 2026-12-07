@@ -7,6 +7,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { FeatureBanner } from "@/components/FeatureBanner";
 import { MentionTextarea, type MentionMember } from "@/components/MentionTextarea";
 import { useUser } from "@/providers/TelegramProvider";
+import { useApi, useProject } from "@/providers/ProjectProvider";
 
 interface AppCfg {
   features: {
@@ -16,6 +17,8 @@ interface AppCfg {
 
 export default function NotifyGroupPage() {
   const { initData, isReady } = useUser();
+  const api = useApi();
+  const { projectPath } = useProject();
   const [members, setMembers] = useState<MentionMember[]>([]);
   const [text, setText] = useState("");
   const [groupOk, setGroupOk] = useState(true);
@@ -25,13 +28,13 @@ export default function NotifyGroupPage() {
 
   useEffect(() => {
     if (!isReady) return;
-    fetch("/api/members", { headers: { "x-telegram-init-data": initData } })
+    api("/api/members", { headers: { "x-telegram-init-data": initData } })
       .then((r) => r.json())
       .then((data) =>
         setMembers(Array.isArray(data) ? data : [])
       );
 
-    fetch("/api/app-config", { headers: { "x-telegram-init-data": initData } })
+    api("/api/app-config", { headers: { "x-telegram-init-data": initData } })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: AppCfg | null) => {
         const g = j?.features.groupNotify;
@@ -49,7 +52,7 @@ export default function NotifyGroupPage() {
     setSending(true);
     setBanner(null);
     try {
-      const res = await fetch("/api/notifications", {
+      const res = await api("/api/notifications", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -85,7 +88,7 @@ export default function NotifyGroupPage() {
         <div className="mx-auto flex max-w-xl flex-col gap-3">
           <div className="flex items-center gap-3">
             <Link
-              href="/"
+              href={projectPath()}
               className="flex items-center gap-1 rounded-xl px-2 py-2 text-sm text-[var(--tg-link)]"
             >
               <ArrowLeft size={18} /> Tasks

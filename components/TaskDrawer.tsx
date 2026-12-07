@@ -6,6 +6,7 @@ import { BottomDrawer } from "@/components/BottomDrawer";
 import { CommentThread } from "./CommentThread";
 import { AttachmentPanel } from "./AttachmentPanel";
 import { MentionTextarea } from "./MentionTextarea";
+import { useApi } from "@/providers/ProjectProvider";
 
 interface Member {
   id: number;
@@ -63,22 +64,23 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
   const [labelInput, setLabelInput] = useState("");
   const [labels, setLabels] = useState<string[]>([]);
 
+  const api = useApi();
   const headers = { "x-telegram-init-data": initData, "Content-Type": "application/json" };
   const isNew = !taskId;
 
   useEffect(() => {
-    fetch("/api/members", { headers: { "x-telegram-init-data": initData } })
+    api("/api/members", { headers: { "x-telegram-init-data": initData } })
       .then((r) => r.json())
       .then((data) => setMembers(Array.isArray(data) ? data : []))
       .catch(() => setMembers([]));
-  }, [initData]);
+  }, [api, initData]);
 
   useEffect(() => {
     if (!open) return;
     setTab("details");
     if (taskId) {
       setLoading(true);
-      fetch(`/api/tasks/${taskId}`, { headers: { "x-telegram-init-data": initData } })
+      api(`/api/tasks/${taskId}`, { headers: { "x-telegram-init-data": initData } })
         .then((r) => r.json())
         .then((t: Task) => {
           setTask(t);
@@ -120,7 +122,7 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
     const url = isNew ? "/api/tasks" : `/api/tasks/${taskId}`;
     const method = isNew ? "POST" : "PATCH";
 
-    const res = await fetch(url, { method, headers, body: JSON.stringify(body) });
+    const res = await api(url, { method, headers, body: JSON.stringify(body) });
     setSaving(false);
     if (res.ok) {
       onSaved();
@@ -130,7 +132,7 @@ export function TaskDrawer({ taskId, open, onClose, onSaved, initData }: TaskDra
 
   async function handleDelete() {
     if (!taskId || !confirm("Delete this task?")) return;
-    await fetch(`/api/tasks/${taskId}`, { method: "DELETE", headers: { "x-telegram-init-data": initData } });
+    await api(`/api/tasks/${taskId}`, { method: "DELETE", headers: { "x-telegram-init-data": initData } });
     onSaved();
     onClose();
   }

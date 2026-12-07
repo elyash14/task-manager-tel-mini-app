@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, Download, Loader2, Upload } from "lucide-react";
 import { FeatureBanner } from "@/components/FeatureBanner";
+import { useApi } from "@/providers/ProjectProvider";
 
 interface Attachment {
   id: string;
@@ -48,17 +49,18 @@ export function AttachmentPanel({ taskId, initData }: AttachmentPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const successTimerRef = useRef<number | null>(null);
 
+  const api = useApi();
   const headers = { "x-telegram-init-data": initData };
 
   async function fetchAttachments() {
-    const res = await fetch(`/api/tasks/${taskId}/attachments`, { headers });
+    const res = await api(`/api/tasks/${taskId}/attachments`, { headers });
     if (res.ok) setAttachments(await res.json());
     setLoading(false);
   }
 
   useEffect(() => {
     fetchAttachments();
-    fetch("/api/app-config", { headers })
+    api("/api/app-config", { headers })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: AppConfigResponse | null) => {
         if (!data?.features) return;
@@ -92,7 +94,7 @@ export function AttachmentPanel({ taskId, initData }: AttachmentPanelProps) {
     formData.append("file", file);
 
     try {
-      const res = await fetch(`/api/tasks/${taskId}/attachments`, {
+      const res = await api(`/api/tasks/${taskId}/attachments`, {
         method: "POST",
         headers,
         body: formData,
@@ -134,7 +136,7 @@ export function AttachmentPanel({ taskId, initData }: AttachmentPanelProps) {
   }
 
   async function handleDelete(attachmentId: string) {
-    await fetch(`/api/tasks/${taskId}/attachments?attachmentId=${attachmentId}`, {
+    await api(`/api/tasks/${taskId}/attachments?attachmentId=${attachmentId}`, {
       method: "DELETE",
       headers,
     });

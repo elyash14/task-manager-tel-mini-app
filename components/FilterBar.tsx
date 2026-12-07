@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Filter } from "lucide-react";
 import { BottomDrawer } from "@/components/BottomDrawer";
+import { useApi } from "@/providers/ProjectProvider";
 
 interface Member {
   id: number;
@@ -51,6 +52,7 @@ export function FilterBar({
   activeFilters,
   onFilterChange,
 }: FilterBarProps) {
+  const api = useApi();
   const [members, setMembers] = useState<Member[]>([]);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
@@ -63,11 +65,11 @@ export function FilterBar({
   const activeCount = countActiveFilters(activeFilters);
 
   useEffect(() => {
-    fetch("/api/members", { headers: { "x-telegram-init-data": initData } })
+    api("/api/members")
       .then((r) => r.json())
       .then((data) => setMembers(Array.isArray(data) ? data : []))
       .catch(() => setMembers([]));
-  }, [initData]);
+  }, [api, initData]);
 
   useEffect(() => {
     if (!open) return;

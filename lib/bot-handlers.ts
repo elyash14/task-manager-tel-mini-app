@@ -2,6 +2,7 @@ import { InlineKeyboard, type Context } from "grammy";
 import { bot } from "@/lib/bot";
 import {
   getMiniAppUrl,
+  getProjectWebAppUrl,
   getTelegramMiniAppOpenLink,
 } from "@/lib/mini-app-url";
 import { prisma } from "@/lib/prisma";
@@ -17,16 +18,18 @@ function isGroupChat(chatType?: string): boolean {
  */
 function openTaskManagerKeyboard(
   chatType?: string,
-  botUsername?: string
+  botUsername?: string,
+  projectId?: string
 ): InlineKeyboard | undefined {
   const inGroup = isGroupChat(chatType);
 
   if (inGroup) {
-    const link = getTelegramMiniAppOpenLink(botUsername);
+    const link = getTelegramMiniAppOpenLink(botUsername, projectId);
     if (!link) return undefined;
     return new InlineKeyboard().url("📋 Open Task Manager", link);
   }
 
+  // Private chat: open the project picker (it remembers the last project).
   const appUrl = getMiniAppUrl();
   if (!appUrl) return undefined;
   return new InlineKeyboard().webApp("📋 Open Task Manager", appUrl);
@@ -78,7 +81,11 @@ async function removeMemberForChat(chatId: number, userId: number) {
 }
 
 async function replyOpenMiniApp(ctx: Context, intro: string) {
-  const keyboard = openTaskManagerKeyboard(ctx.chat?.type, ctx.me?.username);
+  const chat = ctx.chat;
+  const project =
+    chat && isGroupChat(chat.type) ? await findProjectByChatId(chat.id) : null;
+
+  const keyboard = openTaskManagerKeyboard(chat?.type, ctx.me?.username, project?.id);
 
   if (!keyboard) {
     await ctx.reply(
@@ -92,7 +99,8 @@ async function replyOpenMiniApp(ctx: Context, intro: string) {
   } catch (err) {
     console.error("[bot] replyOpenMiniApp failed:", err);
     const fallback =
-      getTelegramMiniAppOpenLink(ctx.me?.username) ?? getMiniAppUrl();
+      getTelegramMiniAppOpenLink(ctx.me?.username, project?.id) ??
+      getProjectWebAppUrl(project?.id);
     if (fallback) {
       await ctx.reply(`${intro}\n\nOpen: ${fallback}`);
     }

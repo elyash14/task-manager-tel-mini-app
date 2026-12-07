@@ -33,6 +33,24 @@ export function getRequestedProjectId(request: Request): string {
   return request.headers.get("x-project-id")?.trim() || DEFAULT_PROJECT_ID;
 }
 
+/**
+ * Adds the user to the default project when open auto-join is enabled, so it
+ * shows up in their project list (same rule as requireProjectMember).
+ */
+export async function ensureDefaultMembership(userId: number | bigint): Promise<void> {
+  if (!defaultProjectAutoJoin()) return;
+  const project = await prisma.project.findUnique({
+    where: { id: DEFAULT_PROJECT_ID },
+    select: { id: true, archivedAt: true },
+  });
+  if (!project || project.archivedAt) return;
+  await prisma.projectMember.upsert({
+    where: { projectId_userId: { projectId: project.id, userId: BigInt(userId) } },
+    create: { projectId: project.id, userId: BigInt(userId) },
+    update: {},
+  });
+}
+
 async function loadMembership(
   user: TelegramUser,
   projectId: string

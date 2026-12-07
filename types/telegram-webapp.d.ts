@@ -5,7 +5,7 @@ declare global {
         ready: () => void;
         expand: () => void;
         initData: string;
-        initDataUnsafe?: { user?: unknown };
+        initDataUnsafe?: { user?: unknown; start_param?: string };
         themeParams: {
           bg_color?: string;
           text_color?: string;

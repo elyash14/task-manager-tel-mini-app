@@ -26,6 +26,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TaskCard } from "./TaskCard";
+import { useApi } from "@/providers/ProjectProvider";
 
 export interface BoardTask {
   id: string;
@@ -205,15 +206,12 @@ interface KanbanBoardProps {
 }
 
 async function persistReorder(
-  initData: string,
+  api: ReturnType<typeof useApi>,
   columns: Record<ColumnStatus, string[]>
 ): Promise<boolean> {
-  const res = await fetch("/api/tasks/reorder", {
+  const res = await api("/api/tasks/reorder", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-telegram-init-data": initData,
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ columns }),
   });
   return res.ok;
@@ -449,6 +447,7 @@ export function KanbanBoard({
   onRefresh,
   reorderDisabled = false,
 }: KanbanBoardProps) {
+  const api = useApi();
   const [column, setColumn] = useState<ColumnStatus>("TODO");
   const columnRef = useRef(column);
   columnRef.current = column;
@@ -500,13 +499,9 @@ export function KanbanBoard({
 
   const patchStatus = useCallback(
     async (taskId: string, status: ColumnStatus) => {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        "x-telegram-init-data": initData,
-      };
-      const res = await fetch(`/api/tasks/${taskId}`, {
+      const res = await api(`/api/tasks/${taskId}`, {
         method: "PATCH",
-        headers,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
       if (!res.ok) {
@@ -514,7 +509,7 @@ export function KanbanBoard({
       }
       onRefresh();
     },
-    [initData, onRefresh]
+    [api, onRefresh]
   );
 
   const handleDragEnd = useCallback(
@@ -540,7 +535,7 @@ export function KanbanBoard({
       }
 
       void (async () => {
-        const ok = await persistReorder(initData, next);
+        const ok = await persistReorder(api, next);
         if (!ok) {
           setContainers(rollback);
           if (fromCol && toCol && fromCol !== toCol) {
@@ -552,7 +547,7 @@ export function KanbanBoard({
         }
       })();
     },
-    [initData, onRefresh, reorderDisabled]
+    [api, onRefresh, reorderDisabled]
   );
 
   const overlayTask =

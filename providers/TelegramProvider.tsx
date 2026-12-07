@@ -16,12 +16,15 @@ interface TelegramContextValue {
   user: TelegramUser | null;
   isReady: boolean;
   initData: string;
+  /** `startapp` value from a `t.me/<bot>/<app>?startapp=…` link (project id). */
+  startParam: string;
 }
 
 const TelegramContext = createContext<TelegramContextValue>({
   user: null,
   isReady: false,
   initData: "",
+  startParam: "",
 });
 
 export function useUser() {
@@ -32,6 +35,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<TelegramUser | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [initData, setInitData] = useState("");
+  const [startParam, setStartParam] = useState("");
 
   useEffect(() => {
     // Always end in `finally` so we never leave the app stuck on "Loading…" if Telegram APIs throw.
@@ -74,6 +78,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         }
 
         setInitData(tg.initData ?? "");
+        setStartParam(tg.initDataUnsafe?.start_param?.trim() ?? "");
 
         const u = tg.initDataUnsafe?.user;
         if (u) setUser(u as TelegramUser);
@@ -89,7 +94,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <TelegramContext.Provider value={{ user, isReady, initData }}>
+    <TelegramContext.Provider value={{ user, isReady, initData, startParam }}>
       {children}
     </TelegramContext.Provider>
   );

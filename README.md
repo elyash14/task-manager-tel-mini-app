@@ -214,6 +214,8 @@ Next **dev** uses **`/_next/webpack-hmr`**. Free ngrok often breaks that WebSock
 
 3. Add the bot to the group; **`/tasks`**, **`/start`**, **`/board`** replies include an Open Task Manager link (group rules differ from DM — see Grammy handlers).
 
+The group link carries the group's project id as `startapp` (`t.me/<bot>/<short_name>?startapp=<projectId>`), so the Mini App opens straight on that group's board. Opening from a DM or the menu button shows the project picker (it jumps to the last-used project).
+
 Webhook troubleshooting and forum topics are unchanged from previous docs — see [`lib/bot-handlers.ts`](lib/bot-handlers.ts) and BotFather short name if needed.
 
 ---
@@ -244,15 +246,29 @@ POST https://api.telegram.org/bot<TOKEN>/setWebhook
 
 ---
 
+## Projects (multi-tenant)
+
+Every task, notification and member belongs to a **project**. A project is usually bound to one Telegram group; personal projects (no group) can be created from the picker.
+
+- **Pages:** `/` is the project picker; each board lives at `/p/<projectId>` (`/members`, `/notifications`, `/notify` under it).
+- **API scoping:** the client sends `x-project-id` with every project-level call (via `useApi()` in [`providers/ProjectProvider.tsx`](providers/ProjectProvider.tsx)); the server checks membership in [`lib/project-auth.ts`](lib/project-auth.ts). Task-level routes (`/api/tasks/<id>/…`) resolve the project from the task.
+- **Project API:** `GET/POST /api/projects` (list mine / create personal), `GET/PATCH /api/projects/<id>` (details / rename — admins only).
+- **Existing data** was migrated into the project with id `default`, which still uses the `TELEGRAM_*` env vars for its group and topics.
+
+---
+
 ## Project layout (high level)
 
 | Path | Purpose |
 |------|---------|
-| `app/page.tsx` | Kanban (status tabs, reorder, drag-to-status) |
-| `app/notifications/page.tsx` | Notifications inbox (if used) |
+| `app/page.tsx` | Project picker / redirect (Telegram `start_param`, last used project) |
+| `app/p/[projectId]/page.tsx` | Kanban (status tabs, reorder, drag-to-status) |
+| `app/p/[projectId]/notifications/page.tsx` | Notifications inbox |
+| `app/api/projects/*` | List, create, read, rename projects |
 | `app/api/tasks/*` | Tasks CRUD, filters, **`POST /api/tasks/reorder`** |
 | `app/api/webhook/route.ts` | Telegram updates |
 | `lib/auth.ts` | `initData` / bypass |
+| `lib/project-auth.ts` | Project membership checks for every API route |
 | `Dockerfile` | Production image for Coolify / Docker |
 | `prisma/` | Schema + migrations |
 

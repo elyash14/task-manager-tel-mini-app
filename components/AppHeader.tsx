@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Users, Bell, SendHorizontal, ClipboardList, Plus } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { useApi, useProject } from "@/providers/ProjectProvider";
 
 interface AppHeaderProps {
   initData: string;
@@ -27,31 +28,31 @@ const btnStyle = {
 
 export function AppHeader({ initData, toolbar }: AppHeaderProps) {
   const pathname = usePathname();
+  const api = useApi();
+  const { projectPath } = useProject();
   const [unread, setUnread] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch("/api/notifications", {
-      headers: { "x-telegram-init-data": initData },
-    })
+    api("/api/notifications")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { unreadCount?: number } | null) => {
         if (data?.unreadCount != null) setUnread(data.unreadCount);
       })
       .catch(() => {});
-  }, [initData, pathname]);
+  }, [api, initData, pathname]);
 
-  const isMembers = pathname === "/members";
-  const isNotif = pathname === "/notifications";
-  const isNotify = pathname === "/notify";
+  const isMembers = pathname === projectPath("/members");
+  const isNotif = pathname === projectPath("/notifications");
+  const isNotify = pathname === projectPath("/notify");
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
       {toolbar}
-      <Link href="/members" className={navClasses(isMembers)} style={btnStyle}>
+      <Link href={projectPath("/members")} className={navClasses(isMembers)} style={btnStyle}>
         <Users size={14} className="shrink-0" />
         <span className="hidden sm:inline">Members</span>
       </Link>
-      <Link href="/notifications" className={`relative ${navClasses(isNotif)}`} style={btnStyle}>
+      <Link href={projectPath("/notifications")} className={`relative ${navClasses(isNotif)}`} style={btnStyle}>
         <Bell size={14} className="shrink-0" />
         <span className="hidden sm:inline">Alerts</span>
         {typeof unread === "number" && unread > 0 && (
@@ -61,13 +62,13 @@ export function AppHeader({ initData, toolbar }: AppHeaderProps) {
         )}
       </Link>
       <Link
-        href="/"
+        href={projectPath()}
         className="flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--tg-link)] sm:text-sm md:hidden"
         aria-label="Tasks board"
       >
         <ClipboardList size={14} /> Tasks
       </Link>
-      <Link href="/notify" className={`${navClasses(isNotify)} ml-auto sm:ml-0`} style={btnStyle}>
+      <Link href={projectPath("/notify")} className={`${navClasses(isNotify)} ml-auto sm:ml-0`} style={btnStyle}>
         <SendHorizontal size={14} className="shrink-0" />
         <span className="max-w-[5.5rem] truncate sm:max-w-none">Notify group</span>
       </Link>

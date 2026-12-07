@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { useUser } from "@/providers/TelegramProvider";
+import { useApi, useProject } from "@/providers/ProjectProvider";
+import { useRouter } from "next/navigation";
 
 interface NotifRow {
   id: string;
@@ -36,6 +38,9 @@ function relativeTime(iso: string): string {
 
 export default function NotificationsPage() {
   const { initData, isReady } = useUser();
+  const api = useApi();
+  const router = useRouter();
+  const { projectPath } = useProject();
   const [tab, setTab] = useState<"all" | "unread">("all");
   const [rows, setRows] = useState<NotifRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -53,7 +58,7 @@ export default function NotificationsPage() {
     setError(null);
     const q = tab === "unread" ? "?filter=unread" : "";
     try {
-      const res = await fetch(`/api/notifications${q}`, { headers });
+      const res = await api(`/api/notifications${q}`, { headers });
       if (!res.ok) {
         setError("Could not load notifications.");
         setRows([]);
@@ -71,14 +76,14 @@ export default function NotificationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [headers, isReady, tab]);
+  }, [api, headers, isReady, tab]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   async function markRead(id: string) {
-    await fetch(`/api/notifications/${id}/read`, {
+    await api(`/api/notifications/${id}/read`, {
       method: "PATCH",
       headers,
     });
@@ -86,7 +91,7 @@ export default function NotificationsPage() {
   }
 
   async function markAllRead() {
-    await fetch("/api/notifications/read-all", {
+    await api("/api/notifications/read-all", {
       method: "PATCH",
       headers,
     });
@@ -97,7 +102,7 @@ export default function NotificationsPage() {
     if (!row.read) await markRead(row.id);
     if (!row.taskId) return;
 
-    window.location.href = `/?task=${encodeURIComponent(row.taskId)}`;
+    router.push(projectPath(`?task=${encodeURIComponent(row.taskId)}`));
   }
 
   if (!isReady) {
@@ -114,7 +119,7 @@ export default function NotificationsPage() {
         <div className="mx-auto flex max-w-xl flex-col gap-3">
           <div className="flex items-center gap-3">
           <Link
-            href="/"
+            href={projectPath()}
             className="rounded-full p-2 text-[var(--tg-text)] hover:bg-[var(--tg-secondary-bg)]"
             aria-label="Back"
           >

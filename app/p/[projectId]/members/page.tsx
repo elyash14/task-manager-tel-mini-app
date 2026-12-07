@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { useUser } from "@/providers/TelegramProvider";
 import { UserAvatar } from "@/components/UserAvatar";
+import { useApi, useProject } from "@/providers/ProjectProvider";
 
 interface Member {
   id: number;
@@ -18,12 +19,14 @@ interface Member {
 
 export default function MembersPage() {
   const { initData, isReady } = useUser();
+  const api = useApi();
+  const { projectPath } = useProject();
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isReady) return;
-    fetch("/api/members", { headers: { "x-telegram-init-data": initData } })
+    api("/api/members", { headers: { "x-telegram-init-data": initData } })
       .then(async (r) => {
         if (!r.ok) {
           setError("Could not load members.");
@@ -53,7 +56,7 @@ export default function MembersPage() {
         <div className="mx-auto flex max-w-xl flex-col gap-3 lg:max-w-lg">
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/"
+              href={projectPath()}
               className="flex items-center gap-1 rounded-xl px-2 py-2 text-sm text-[var(--tg-link)]"
             >
               <ArrowLeft size={18} /> Board
@@ -65,9 +68,8 @@ export default function MembersPage() {
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 py-4 lg:max-w-lg">
         <p className="mb-4 text-xs text-[var(--tg-hint)]">
-          Everyone who has opened this Mini App or created tasks is saved here. Others appear
-          after they use the app the same way, or when your bot webhook records them (messages /
-          joins in the group).
+          Members of this project. People join when they write in the project&apos;s Telegram
+          group (recorded by the bot webhook) or open the project from there.
         </p>
         {error && (
           <p className="mb-4 rounded-xl bg-[var(--tg-destructive)]/10 px-3 py-2 text-sm text-[var(--tg-text)]">
