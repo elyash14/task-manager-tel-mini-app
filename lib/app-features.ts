@@ -1,4 +1,8 @@
-import { getTelegramGroupId } from "@/lib/telegram-config";
+import {
+  getProjectChatId,
+  getProjectStorageChatId,
+  type ProjectTelegramFields,
+} from "@/lib/project-telegram";
 
 export type AppFeatureKey = "attachments" | "groupNotify" | "fileDownload";
 
@@ -11,15 +15,12 @@ function botOk(): boolean {
   return Boolean(process.env.BOT_TOKEN?.trim());
 }
 
-function storageChatConfigured(): boolean {
-  return Boolean(
-    getTelegramGroupId() ||
-      process.env.TELEGRAM_STORAGE_CHAT_ID?.trim()
-  );
-}
-
-export function getAppFeatures(): Record<AppFeatureKey, FeatureState> {
+export function getAppFeatures(
+  project: ProjectTelegramFields
+): Record<AppFeatureKey, FeatureState> {
   const hasBot = botOk();
+  const groupChatId = getProjectChatId(project);
+  const storageChatConfigured = () => Boolean(getProjectStorageChatId(project));
 
   let attachmentsMsg = "";
   if (!hasBot) {
@@ -27,15 +28,15 @@ export function getAppFeatures(): Record<AppFeatureKey, FeatureState> {
       "Attachments need the bot configured (BOT_TOKEN) on the server.";
   } else if (!storageChatConfigured()) {
     attachmentsMsg =
-      "Set TELEGRAM_GROUP_ID (and TELEGRAM_ATTACHED_THREAD_ID for forum topics) or TELEGRAM_STORAGE_CHAT_ID so files can upload to Telegram.";
+      "Link this project to a Telegram group so files can upload to Telegram.";
   }
 
   let groupMsg = "";
   if (!hasBot) {
     groupMsg = "Notify group requires BOT_TOKEN.";
-  } else if (!getTelegramGroupId()) {
+  } else if (!groupChatId) {
     groupMsg =
-      "Set TELEGRAM_GROUP_ID to send messages to your team’s Telegram group.";
+      "This project is not linked to a Telegram group yet.";
   }
 
   let fileDownloadMsg = "";
@@ -50,7 +51,7 @@ export function getAppFeatures(): Record<AppFeatureKey, FeatureState> {
       message: attachmentsMsg || "Files are uploaded to Telegram and linked from tasks.",
     },
     groupNotify: {
-      enabled: hasBot && Boolean(getTelegramGroupId()),
+      enabled: hasBot && Boolean(groupChatId),
       message: groupMsg || "Send manual messages to the configured group.",
     },
     fileDownload: {

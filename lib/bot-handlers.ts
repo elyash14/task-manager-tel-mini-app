@@ -5,6 +5,7 @@ import {
   getTelegramMiniAppOpenLink,
 } from "@/lib/mini-app-url";
 import { prisma } from "@/lib/prisma";
+import { findProjectByChatId } from "@/lib/project-telegram";
 
 function isGroupChat(chatType?: string): boolean {
   return chatType === "group" || chatType === "supergroup";
@@ -56,6 +57,26 @@ async function upsertFromTelegramUser(u: {
   });
 }
 
+/** Adds the user to the project bound to this group chat, if any. */
+async function addMemberForChat(chatId: number, userId: number) {
+  const project = await findProjectByChatId(chatId);
+  if (!project) return;
+  await prisma.projectMember.upsert({
+    where: { projectId_userId: { projectId: project.id, userId } },
+    create: { projectId: project.id, userId },
+    update: {},
+  });
+}
+
+/** Removes the user from the project bound to this group chat (keeps the OWNER row). */
+async function removeMemberForChat(chatId: number, userId: number) {
+  const project = await findProjectByChatId(chatId);
+  if (!project) return;
+  await prisma.projectMember.deleteMany({
+    where: { projectId: project.id, userId, role: { not: "OWNER" } },
+  });
+}
+
 async function replyOpenMiniApp(ctx: Context, intro: string) {
   const keyboard = openTaskManagerKeyboard(ctx.chat?.type, ctx.me?.username);
 
@@ -85,7 +106,12 @@ const OPEN_IN_PRIVATE =
   "Welcome! Tap the button below to open your team's task board.";
 
 async function handleOpenCommand(ctx: Context) {
-  if (ctx.from) await upsertFromTelegramUser(ctx.from);
+  if (ctx.from) {
+    await upsertFromTelegramUser(ctx.from);
+    if (ctx.chat && isGroupChat(ctx.chat.type)) {
+      await addMemberForChat(ctx.chat.id, ctx.from.id);
+    }
+  }
 
   const inGroup = isGroupChat(ctx.chat?.type);
   await replyOpenMiniApp(ctx, inGroup ? OPEN_IN_GROUP : OPEN_IN_PRIVATE);
@@ -116,9 +142,15 @@ bot.on("chat_member", async (ctx) => {
   const u = member.user;
   const status = member.status;
 
-  if (status === "left" || status === "kicked") return;
+  if (u.is_bot) return;
+
+  if (status === "left" || status === "kicked") {
+    await removeMemberForChat(ctx.chat.id, u.id);
+    return;
+  }
 
   await upsertFromTelegramUser(u);
+  await addMemberForChat(ctx.chat.id, u.id);
 });
 
 bot.on("message", async (ctx) => {
@@ -126,6 +158,9 @@ bot.on("message", async (ctx) => {
   if (!u) return;
 
   await upsertFromTelegramUser(u);
+  if (!u.is_bot && isGroupChat(ctx.chat.type)) {
+    await addMemberForChat(ctx.chat.id, u.id);
+  }
 });
 
 bot.catch((err) => {

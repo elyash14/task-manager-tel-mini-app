@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 /**
  * Fetches the user's latest Telegram profile photo URL and caches it on User.photoUrl.
  */
-export async function fetchAndCacheUserPhotoUrl(userId: number): Promise<string | null> {
+export async function fetchAndCacheUserPhotoUrl(userId: number | bigint): Promise<string | null> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
     select: { photoUrl: true },
@@ -14,7 +14,7 @@ export async function fetchAndCacheUserPhotoUrl(userId: number): Promise<string 
   if (!process.env.BOT_TOKEN) return null;
 
   try {
-    const photos = await bot.api.getUserProfilePhotos(userId, { limit: 1 });
+    const photos = await bot.api.getUserProfilePhotos(Number(userId), { limit: 1 });
     const fileId = photos.photos[0]?.[0]?.file_id;
     if (!fileId) return null;
 
@@ -34,7 +34,7 @@ export async function fetchAndCacheUserPhotoUrl(userId: number): Promise<string 
   }
 }
 
-export async function getUserPhotoUrl(userId: number): Promise<string | null> {
+export async function getUserPhotoUrl(userId: number | bigint): Promise<string | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { photoUrl: true },

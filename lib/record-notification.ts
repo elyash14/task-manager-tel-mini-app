@@ -15,8 +15,9 @@ export const NOTIFICATION_TYPES = {
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[keyof typeof NOTIFICATION_TYPES];
 
-/** One broadcast row visible to all users in the inbox feed. */
+/** One broadcast row visible to every member of the project in the inbox feed. */
 export async function recordBroadcastNotification(input: {
+  projectId: string;
   type: NotificationType;
   title: string;
   body: string;
@@ -25,6 +26,7 @@ export async function recordBroadcastNotification(input: {
   await prisma.notification.create({
     data: {
       scope: NotificationScope.BROADCAST,
+      projectId: input.projectId,
       type: input.type,
       title: input.title,
       body: input.body,
@@ -35,7 +37,8 @@ export async function recordBroadcastNotification(input: {
 
 /** Personal row for a single user (assignee, mentioned, etc.). */
 export async function recordPersonalNotification(input: {
-  userId: number;
+  projectId: string;
+  userId: number | bigint;
   type: NotificationType;
   title: string;
   body: string;
@@ -44,6 +47,7 @@ export async function recordPersonalNotification(input: {
   await prisma.notification.create({
     data: {
       scope: NotificationScope.PERSONAL,
+      projectId: input.projectId,
       userId: input.userId,
       type: input.type,
       title: input.title,
@@ -54,19 +58,20 @@ export async function recordPersonalNotification(input: {
 }
 
 export async function recordPersonalNotifications(
-  userIds: Iterable<number>,
+  userIds: Iterable<number | bigint>,
   input: Omit<
     Parameters<typeof recordPersonalNotification>[0],
     "userId"
   >
 ) {
-  const unique = [...new Set(userIds)];
+  const unique = [...new Set([...userIds].map((id) => BigInt(id)))];
   if (unique.length === 0) return;
   await prisma.$transaction(
     unique.map((userId) =>
       prisma.notification.create({
         data: {
           scope: NotificationScope.PERSONAL,
+          projectId: input.projectId,
           userId,
           type: input.type,
           title: input.title,

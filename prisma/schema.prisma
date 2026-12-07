@@ -16,7 +16,7 @@ enum NotificationScope {
 }
 
 model User {
-  id        Int      @id // Telegram user ID
+  id        BigInt   @id // Telegram user ID (can exceed 32-bit)
   username  String?
   firstName String
   lastName  String?
@@ -31,6 +31,48 @@ model User {
   attachments         Attachment[]
   personalNotifications Notification[]     @relation("NotificationRecipient")
   notificationReads   NotificationRead[]
+  projectMemberships  ProjectMember[]
+  createdProjects     Project[]            @relation("ProjectCreator")
+}
+
+enum ProjectRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+/// A tenant: one board, usually bound to one Telegram group.
+model Project {
+  id             String    @id @default(cuid())
+  name           String
+  /// Telegram group/supergroup id (e.g. -100…). Null = personal project or legacy env config.
+  telegramChatId BigInt?   @unique
+  /// Forum topic for task notifications (`message_thread_id`).
+  notifThreadId  Int?
+  /// Forum topic where attachments are uploaded.
+  attachThreadId Int?
+  archivedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  createdById BigInt?
+  createdBy   User?   @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  members       ProjectMember[]
+  tasks         Task[]
+  notifications Notification[]
+}
+
+model ProjectMember {
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    BigInt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      ProjectRole @default(MEMBER)
+  joinedAt  DateTime    @default(now())
+
+  @@id([projectId, userId])
+  @@index([userId])
 }
 
 enum TaskStatus {
@@ -58,19 +100,21 @@ model Task {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  assigneeId Int?
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  assigneeId BigInt?
   assignee   User? @relation("TaskAssignee", fields: [assigneeId], references: [id])
 
-  createdById Int
+  createdById BigInt
   createdBy   User @relation("TaskCreator", fields: [createdById], references: [id])
 
   comments    Comment[]
   attachments Attachment[]
   notifications Notification[]
 
-  @@index([status])
-  @@index([status, sortOrder])
-  @@index([assigneeId])
+  @@index([projectId, status, sortOrder])
+  @@index([projectId, assigneeId])
   @@index([dueDate])
 }
 
@@ -83,7 +127,7 @@ model Comment {
   taskId String
   task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
-  authorId Int
+  authorId BigInt
   author   User @relation(fields: [authorId], references: [id])
 
   @@index([taskId])
@@ -100,7 +144,7 @@ model Attachment {
   taskId String
   task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
-  uploadedById Int
+  uploadedById BigInt
   uploadedBy   User @relation(fields: [uploadedById], references: [id])
 
   @@index([taskId])
@@ -109,7 +153,9 @@ model Attachment {
 model Notification {
   id        String              @id @default(cuid())
   scope     NotificationScope
-  userId    Int?
+  projectId String
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    BigInt?
   user      User?               @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
   type      String
   title     String
@@ -119,14 +165,14 @@ model Notification {
   createdAt DateTime            @default(now())
   reads     NotificationRead[]
 
-  @@index([scope, createdAt])
+  @@index([projectId, scope, createdAt])
   @@index([userId, createdAt])
 }
 
 model NotificationRead {
   notificationId String
   notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
-  userId         Int
+  userId         BigInt
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   readAt         DateTime     @default(now())
 

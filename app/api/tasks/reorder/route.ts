@@ -1,18 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/project-auth";
 import { parseTaskStatus } from "@/lib/task-validation";
 
 const STATUSES: TaskStatus[] = ["TODO", "IN_PROGRESS", "DONE"];
 
 /**
- * Persist column order after drag-and-drop. Body must partition every task id exactly once.
+ * Persist column order after drag-and-drop. Body must partition every task id of the
+ * current project exactly once.
  * { "columns": { "TODO": ["id"], "IN_PROGRESS": [], "DONE": ["..."] } }
  */
 export async function POST(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { project } = auth.ctx;
 
   let body: { columns?: Record<string, unknown> };
   try {
@@ -52,7 +54,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const allTasks = await prisma.task.findMany({ select: { id: true } });
+  const allTasks = await prisma.task.findMany({
+    where: { projectId: project.id },
+    select: { id: true },
+  });
   const dbIds = new Set(allTasks.map((t) => t.id));
 
   if (seen.size !== dbIds.size || seen.size !== updates.length) {

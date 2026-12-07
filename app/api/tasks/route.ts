@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
-import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
+import { isProjectMember, requireProjectMember } from "@/lib/project-auth";
 import { notifyMentionedUsers } from "@/lib/mentions";
-import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
+import { escapeMarkdownV2, notifyProject } from "@/lib/notify";
 import {
   NOTIFICATION_TYPES,
   recordBroadcastNotification,
@@ -29,10 +28,9 @@ function parseDueBefore(raw: string | null): Date | null {
 }
 
 export async function GET(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  await upsertTelegramUser(user);
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { project } = auth.ctx;
 
   const { searchParams } = new URL(request.url);
 
@@ -77,6 +75,7 @@ export async function GET(request: NextRequest) {
 
   const tasks = await prisma.task.findMany({
     where: {
+      projectId: project.id,
       ...(parsedStatus ? { status: parsedStatus } : {}),
       ...(assigneeId ? { assigneeId } : {}),
       ...(parsedPriority ? { priority: parsedPriority } : {}),
@@ -97,8 +96,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { user, project } = auth.ctx;
 
   let body: Record<string, unknown>;
   try {
@@ -164,17 +164,20 @@ export async function POST(request: NextRequest) {
     dueDate = d;
   }
 
-  await upsertTelegramUser(user);
+  if (assigneeId !== undefined && !(await isProjectMember(project.id, assigneeId))) {
+    return NextResponse.json({ error: "Assignee is not a project member" }, { status: 400 });
+  }
 
   const targetStatus = statusParsed ?? "TODO";
   const maxOrder = await prisma.task.aggregate({
-    where: { status: targetStatus },
+    where: { projectId: project.id, status: targetStatus },
     _max: { sortOrder: true },
   });
   const nextSortOrder = (maxOrder._max.sortOrder ?? -1) + 1;
 
   const task = await prisma.task.create({
     data: {
+      projectId: project.id,
       title,
       description,
       status: targetStatus,
@@ -188,11 +191,13 @@ export async function POST(request: NextRequest) {
     include: { assignee: true, createdBy: true },
   });
 
-  await notifyGroup(
+  await notifyProject(
+    project,
     `📋 *New Task Created*\n*${escapeMarkdownV2(title)}*\nby ${escapeMarkdownV2(user.first_name)}`
   );
 
   await recordBroadcastNotification({
+    projectId: project.id,
     type: NOTIFICATION_TYPES.TASK_CREATED,
     title: `New task: ${title}`,
     body: `Created by ${user.first_name}`,
@@ -201,6 +206,7 @@ export async function POST(request: NextRequest) {
 
   if (assigneeId && assigneeId !== user.id) {
     await recordPersonalNotification({
+      projectId: project.id,
       userId: assigneeId,
       type: NOTIFICATION_TYPES.TASK_ASSIGNED,
       title: "Task assigned to you",
@@ -210,6 +216,7 @@ export async function POST(request: NextRequest) {
   }
 
   await notifyMentionedUsers({
+    projectId: project.id,
     texts: [title, description ?? ""],
     taskTitle: title,
     taskId: task.id,

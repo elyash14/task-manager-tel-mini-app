@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NotificationScope } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/project-auth";
 
-/** Mark every visible unread notification read for current user */
+/** Mark every visible unread notification of the current project read for the user */
 export async function PATCH(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { user, project } = auth.ctx;
 
   const unread = await prisma.notification.findMany({
     where: {
+      projectId: project.id,
       OR: [
         { scope: NotificationScope.BROADCAST },
         { scope: NotificationScope.PERSONAL, userId: user.id },

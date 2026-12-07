@@ -65,6 +65,8 @@ DATABASE_URL='postgresql://…' pnpm db:migrate:deploy
 | `CRON_SECRET` | **Production cron** | Long random secret; `GET /api/cron/reminders` requires `Authorization: Bearer <CRON_SECRET>` when set. Configure Coolify Scheduler (or similar) to call that URL daily. |
 | `TELEGRAM_WEBHOOK_SECRET` | Recommended | Passed to Telegram `setWebhook` as `secret_token`; webhook checks `x-telegram-bot-api-secret-token`. |
 | `TELEGRAM_MINI_APP_SHORT_NAME` | If no main Mini App | BotFather Mini App short name → group links `https://t.me/<bot>/<short_name>` |
+| `DEFAULT_PROJECT_ID` | Optional | Project used when a request has no `x-project-id` header. Defaults to `default` (the project the migration moves existing data into). The `TELEGRAM_GROUP_ID` / `*_THREAD_ID` / `TELEGRAM_STORAGE_CHAT_ID` vars apply only to this project, until it has its own chat/topic ids stored in the DB. |
+| `DEFAULT_PROJECT_AUTO_JOIN` | Optional | Default `true`: any authenticated Telegram user is added to the default project on first use (the old single-project behaviour). Set `false` to require joining through the project's Telegram group. |
 | `DEV_BYPASS_AUTH` | Dev only | If `true`, API accepts a mock user when `initData` is missing (desktop browser). **Never enable in production.** |
 
 ### 3. Run the dev server

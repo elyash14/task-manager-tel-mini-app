@@ -2,14 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NotificationScope } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
-
-function canSeeNotification(
-  scope: NotificationScope,
-  userId: number,
-  rowUserId: number | null
-): boolean {
-  return scope === NotificationScope.BROADCAST || rowUserId === userId;
-}
+import { isProjectMember, sameUserId } from "@/lib/project-auth";
 
 /** Mark one notification read for current user — PATCH …/notifications/:id/read */
 export async function PATCH(
@@ -24,8 +17,12 @@ export async function PATCH(
   const n = await prisma.notification.findUnique({ where: { id } });
   if (!n) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  if (!canSeeNotification(n.scope, user.id, n.userId)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const visible =
+    n.scope === NotificationScope.BROADCAST
+      ? await isProjectMember(n.projectId, user.id)
+      : sameUserId(n.userId, user.id);
+  if (!visible) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   await prisma.notificationRead.upsert({

@@ -1,30 +1,29 @@
 import { bot } from "./bot";
 import { InputFile } from "grammy";
 import {
-  getAttachedThreadId,
-  getTelegramGroupId,
-} from "./telegram-config";
+  getProjectAttachThreadId,
+  getProjectChatId,
+  getProjectStorageChatId,
+  type ProjectTelegramFields,
+} from "./project-telegram";
 
 /**
  * Uploads a file to the group's attachment forum topic (or legacy storage chat).
  * Returns the Telegram file_id for later retrieval.
  */
 export async function uploadToTelegram(
+  project: ProjectTelegramFields,
   buffer: Buffer,
   filename: string,
   mimeType: string,
   taskTitle?: string
 ): Promise<string> {
-  const groupId = getTelegramGroupId();
-  const attachedThreadId = getAttachedThreadId();
-
-  const storageChatId = process.env.TELEGRAM_STORAGE_CHAT_ID?.trim();
-  const chatId = groupId ?? storageChatId;
+  const groupId = getProjectChatId(project);
+  const attachedThreadId = getProjectAttachThreadId(project);
+  const chatId = getProjectStorageChatId(project);
 
   if (!chatId) {
-    throw new Error(
-      "Set TELEGRAM_GROUP_ID (and TELEGRAM_ATTACHED_THREAD_ID for forum topics) or TELEGRAM_STORAGE_CHAT_ID"
-    );
+    throw new Error("This project is not linked to a Telegram group for file storage");
   }
 
   const inputFile = new InputFile(buffer, filename);

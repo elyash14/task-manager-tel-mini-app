@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
-import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
+import { requireProjectMember } from "@/lib/project-auth";
 
 export async function GET(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  await upsertTelegramUser(user);
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { project } = auth.ctx;
 
   const members = await prisma.user.findMany({
-    where: { isBot: false },
+    where: {
+      isBot: false,
+      projectMemberships: { some: { projectId: project.id } },
+    },
     orderBy: { firstName: "asc" },
   });
 

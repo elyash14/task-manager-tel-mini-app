@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
+import {
+  isProjectMember,
+  requireTaskAccess,
+  sameUserId,
+} from "@/lib/project-auth";
 import { notifyMentionedUsers } from "@/lib/mentions";
-import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
+import { escapeMarkdownV2, notifyProject } from "@/lib/notify";
 import {
   NOTIFICATION_TYPES,
   recordBroadcastNotification,
@@ -17,10 +21,9 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { id } = await params;
+  const auth = await requireTaskAccess(request, id);
+  if (!auth.ok) return auth.response;
 
   const task = await prisma.task.findUnique({
     where: { id },
@@ -40,10 +43,10 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authUser = getAuthUser(request);
-  if (!authUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { id } = await params;
+  const auth = await requireTaskAccess(request, id);
+  if (!auth.ok) return auth.response;
+  const { user: authUser, project, task: existing } = auth.ctx;
 
   let body: Record<string, unknown>;
   try {
@@ -127,8 +130,13 @@ export async function PATCH(
     }
   }
 
-  const existing = await prisma.task.findUnique({ where: { id } });
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (
+    assigneeId !== undefined &&
+    assigneeId !== null &&
+    !(await isProjectMember(project.id, assigneeId))
+  ) {
+    return NextResponse.json({ error: "Assignee is not a project member" }, { status: 400 });
+  }
 
   const statusActuallyChanges =
     statusParsed !== undefined && statusParsed !== existing.status;
@@ -136,7 +144,7 @@ export async function PATCH(
   let appendedSortOrder: number | undefined;
   if (statusActuallyChanges && statusParsed) {
     const maxOrder = await prisma.task.aggregate({
-      where: { status: statusParsed },
+      where: { projectId: project.id, status: statusParsed },
       _max: { sortOrder: true },
     });
     appendedSortOrder = (maxOrder._max.sortOrder ?? -1) + 1;
@@ -165,14 +173,16 @@ export async function PATCH(
         : escapeMarkdownV2(task.assignee.firstName)
       : "unassigned";
 
-    await notifyGroup(
+    await notifyProject(
+      project,
       `📋 *${escapeMarkdownV2(task.title)}* assigned to ${assigneeLabel} by ${escapeMarkdownV2(authUser.first_name)}`
     );
   }
 
   const becameDone = existing.status !== "DONE" && task.status === "DONE";
   if (becameDone) {
-    await notifyGroup(
+    await notifyProject(
+      project,
       `✅ *${escapeMarkdownV2(task.title)}* completed by ${escapeMarkdownV2(authUser.first_name)}`
     );
   }
@@ -180,7 +190,8 @@ export async function PATCH(
   const statusChanged =
     statusParsed !== undefined && statusParsed !== existing.status;
   if (statusChanged && !becameDone) {
-    await notifyGroup(
+    await notifyProject(
+      project,
       `🔄 *Task Status Updated*\n*${escapeMarkdownV2(task.title)}*\n${escapeMarkdownV2(existing.status)} → ${escapeMarkdownV2(task.status)}`
     );
   }
@@ -190,6 +201,7 @@ export async function PATCH(
   if (description !== undefined && description !== null) mentionTexts.push(description);
   if (mentionTexts.length > 0) {
     await notifyMentionedUsers({
+      projectId: project.id,
       texts: mentionTexts,
       taskTitle: task.title,
       taskId: task.id,
@@ -206,6 +218,7 @@ export async function PATCH(
   else if (statusChanged) updateBits.push(`status → ${task.status}`);
   if (title !== undefined) updateBits.push("title/details changed");
   await recordBroadcastNotification({
+    projectId: project.id,
     type: NOTIFICATION_TYPES.TASK_UPDATED,
     title: task.title,
     body:
@@ -218,9 +231,10 @@ export async function PATCH(
   if (
     assigneeChanged &&
     task.assigneeId &&
-    task.assigneeId !== authUser.id
+    !sameUserId(task.assigneeId, authUser.id)
   ) {
     await recordPersonalNotification({
+      projectId: project.id,
       userId: task.assigneeId,
       type: NOTIFICATION_TYPES.TASK_ASSIGNED,
       title: "Task assigned to you",
@@ -236,15 +250,13 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { id } = await params;
-
-  const existing = await prisma.task.findUnique({ where: { id } });
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const auth = await requireTaskAccess(request, id);
+  if (!auth.ok) return auth.response;
+  const { user, project, task: existing } = auth.ctx;
 
   await recordBroadcastNotification({
+    projectId: project.id,
     type: NOTIFICATION_TYPES.TASK_DELETED,
     title: "Task deleted",
     body: `"${existing.title}" — by ${user.first_name}`,
@@ -253,7 +265,8 @@ export async function DELETE(
 
   await prisma.task.delete({ where: { id } });
 
-  await notifyGroup(
+  await notifyProject(
+    project,
     `🗑️ *Task Deleted*\n*${escapeMarkdownV2(existing.title)}*\nby ${escapeMarkdownV2(user.first_name)}`
   );
 

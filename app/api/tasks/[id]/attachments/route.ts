@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
-import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
+import { requireTaskAccess, sameUserId } from "@/lib/project-auth";
 import { uploadToTelegram, getTelegramFileUrl } from "@/lib/telegram-files";
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { id } = await params;
+  const auth = await requireTaskAccess(request, id);
+  if (!auth.ok) return auth.response;
 
   const attachments = await prisma.attachment.findMany({
     where: { taskId: id },
@@ -39,18 +37,10 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { id } = await params;
-
-  const task = await prisma.task.findUnique({
-    where: { id },
-    select: { title: true },
-  });
-  if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
-
-  await upsertTelegramUser(user);
+  const auth = await requireTaskAccess(request, id);
+  if (!auth.ok) return auth.response;
+  const { user, project, task } = auth.ctx;
 
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
@@ -59,7 +49,7 @@ export async function POST(
   const buffer = Buffer.from(await file.arrayBuffer());
   let fileId: string;
   try {
-    fileId = await uploadToTelegram(buffer, file.name, file.type, task.title);
+    fileId = await uploadToTelegram(project, buffer, file.name, file.type, task.title);
   } catch (err) {
     console.error("Attachment upload failed:", err);
     return NextResponse.json(
@@ -87,8 +77,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await params;
+  const auth = await requireTaskAccess(request, id);
+  if (!auth.ok) return auth.response;
+  const { user } = auth.ctx;
 
   const url = new URL(request.url);
   const attachmentId = url.searchParams.get("attachmentId");
@@ -97,9 +89,11 @@ export async function DELETE(
   }
 
   const att = await prisma.attachment.findUnique({ where: { id: attachmentId } });
-  if (!att) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!att || att.taskId !== id) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
-  if (att.uploadedById !== user.id) {
+  if (!sameUserId(att.uploadedById, user.id)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

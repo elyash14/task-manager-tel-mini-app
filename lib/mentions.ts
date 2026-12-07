@@ -17,13 +17,15 @@ export function extractMentionUsernames(text: string): string[] {
   return [...found];
 }
 
-export async function resolveMentionedUsers(text: string) {
+/** Resolves @usernames to users who are members of the project. */
+export async function resolveMentionedUsers(text: string, projectId: string) {
   const names = extractMentionUsernames(text);
   if (names.length === 0) return [];
 
   const users = await prisma.user.findMany({
     where: {
       isBot: false,
+      projectMemberships: { some: { projectId } },
       OR: names.map((name) => ({
         username: { equals: name, mode: "insensitive" as const },
       })),
@@ -39,6 +41,7 @@ export async function resolveMentionedUsers(text: string) {
 }
 
 export async function notifyMentionedUsers(options: {
+  projectId: string;
   texts: string[];
   taskTitle: string;
   taskId?: string;
@@ -48,6 +51,7 @@ export async function notifyMentionedUsers(options: {
   excludeUserId?: number;
 }): Promise<void> {
   const {
+    projectId,
     texts,
     taskTitle,
     taskId,
@@ -57,12 +61,14 @@ export async function notifyMentionedUsers(options: {
     excludeUserId,
   } = options;
   const combined = texts.join("\n");
-  const users = await resolveMentionedUsers(combined);
+  const users = await resolveMentionedUsers(combined, projectId);
   const safeTitle = escapeMarkdownV2(taskTitle);
   const safeActor = escapeMarkdownV2(actorName);
   const safeContext = escapeMarkdownV2(context);
 
-  const recipients = users.filter((u) => u.id !== excludeUserId);
+  const recipients = users.filter(
+    (u) => excludeUserId === undefined || u.id !== BigInt(excludeUserId)
+  );
 
   await Promise.all(
     recipients.map((u) =>
@@ -87,6 +93,7 @@ export async function notifyMentionedUsers(options: {
     await recordPersonalNotifications(
       recipients.map((u) => u.id),
       {
+        projectId,
         type,
         title:
           mentionType === "MENTION_ANNOUNCEMENT"

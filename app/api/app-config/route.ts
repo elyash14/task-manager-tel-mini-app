@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthUser } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/project-auth";
 import { getAppFeatures } from "@/lib/app-features";
 
 export async function GET(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { project, membership } = auth.ctx;
 
-  const features = getAppFeatures();
-  return NextResponse.json({ features });
+  const features = getAppFeatures(project);
+  return NextResponse.json({
+    project: { id: project.id, name: project.name, role: membership.role },
+    features,
+  });
 }

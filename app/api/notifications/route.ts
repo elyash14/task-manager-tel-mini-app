@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NotificationScope } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getAuthUser } from "@/lib/auth";
-import { upsertTelegramUser } from "@/lib/upsert-telegram-user";
+import { requireProjectMember } from "@/lib/project-auth";
 import { notifyMentionedUsers } from "@/lib/mentions";
-import { notifyGroup } from "@/lib/notify";
+import { notifyProject } from "@/lib/notify";
 import {
   NOTIFICATION_TYPES,
   recordBroadcastNotification,
 } from "@/lib/record-notification";
 
 export async function GET(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { user, project } = auth.ctx;
 
   const filter = request.nextUrl.searchParams.get("filter") ?? "all";
   const unreadOnly = filter === "unread";
 
   const items = await prisma.notification.findMany({
     where: {
+      projectId: project.id,
       OR: [
         { scope: NotificationScope.BROADCAST },
         {
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest) {
 
   const totalUnread = await prisma.notification.count({
     where: {
+      projectId: project.id,
       OR: [
         { scope: NotificationScope.BROADCAST },
         { scope: NotificationScope.PERSONAL, userId: user.id },
@@ -63,19 +65,19 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const user = getAuthUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireProjectMember(request);
+  if (!auth.ok) return auth.response;
+  const { user, project } = auth.ctx;
 
   const { message } = await request.json();
   if (!message?.trim()) {
     return NextResponse.json({ error: "Message is required" }, { status: 400 });
   }
 
-  await upsertTelegramUser(user);
-
-  await notifyGroup(message);
+  await notifyProject(project, message);
 
   await notifyMentionedUsers({
+    projectId: project.id,
     texts: [message],
     taskTitle: "Group announcement",
     mentionType: "MENTION_ANNOUNCEMENT",
@@ -85,6 +87,7 @@ export async function POST(request: NextRequest) {
   });
 
   await recordBroadcastNotification({
+    projectId: project.id,
     type: NOTIFICATION_TYPES.GROUP_MANUAL_MESSAGE,
     title: `Message from ${user.first_name}`,
     body: message.slice(0, 1900),

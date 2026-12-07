@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { escapeMarkdownV2, notifyGroup } from "@/lib/notify";
+import { escapeMarkdownV2, notifyProject } from "@/lib/notify";
 import {
   NOTIFICATION_TYPES,
   recordBroadcastNotification,
@@ -24,29 +24,45 @@ export async function GET(request: NextRequest) {
     where: {
       dueDate: { lt: now },
       status: { not: "DONE" },
+      project: { archivedAt: null },
     },
-    include: { assignee: true },
+    include: { assignee: true, project: true },
+    orderBy: { dueDate: "asc" },
   });
 
   if (overdueTasks.length === 0) {
-    return NextResponse.json({ notified: 0 });
+    return NextResponse.json({ notified: 0, projects: 0 });
   }
 
-  const lines = overdueTasks.map(
-    (t) =>
-      `• *${escapeMarkdownV2(t.title)}*${t.assignee ? ` \\(${escapeMarkdownV2(t.assignee.firstName)}\\)` : ""}`
-  );
+  // One summary per project, sent to that project's group.
+  const byProject = new Map<string, typeof overdueTasks>();
+  for (const t of overdueTasks) {
+    const list = byProject.get(t.projectId) ?? [];
+    list.push(t);
+    byProject.set(t.projectId, list);
+  }
 
-  await notifyGroup(
-    `⏰ *Overdue Tasks \\(${overdueTasks.length}\\)*\n${lines.join("\n")}`
-  );
+  for (const [projectId, tasks] of byProject) {
+    const project = tasks[0].project;
 
-  const plainTitles = overdueTasks.map((t) => t.title).join("; ");
-  await recordBroadcastNotification({
-    type: NOTIFICATION_TYPES.TASK_OVERDUE,
-    title: `${overdueTasks.length} overdue task(s)`,
-    body: plainTitles.slice(0, 1900),
-  });
+    const lines = tasks.map(
+      (t) =>
+        `• *${escapeMarkdownV2(t.title)}*${t.assignee ? ` \\(${escapeMarkdownV2(t.assignee.firstName)}\\)` : ""}`
+    );
 
-  return NextResponse.json({ notified: overdueTasks.length });
+    await notifyProject(
+      project,
+      `⏰ *Overdue Tasks \\(${tasks.length}\\)*\n${lines.join("\n")}`
+    );
+
+    const plainTitles = tasks.map((t) => t.title).join("; ");
+    await recordBroadcastNotification({
+      projectId,
+      type: NOTIFICATION_TYPES.TASK_OVERDUE,
+      title: `${tasks.length} overdue task(s)`,
+      body: plainTitles.slice(0, 1900),
+    });
+  }
+
+  return NextResponse.json({ notified: overdueTasks.length, projects: byProject.size });
 }
